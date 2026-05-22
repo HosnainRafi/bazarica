@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import * as invoiceService from "../invoice/invoice.service.js";
 import { WithdrawRequest } from "./withdraw.interface.js";
 import * as withdrawService from "./withdraw.service.js";
 
@@ -81,6 +82,21 @@ export const updateWithdrawStatus = async (
     }
 
     const result = await withdrawService.updateWithdrawStatus(id, updateData);
+
+    if (status === "approved") {
+      const vendor = await invoiceService.findUserById(existingRequest.vendorId);
+      const approvedRequest = {
+        ...existingRequest,
+        ...updateData,
+      };
+
+      await invoiceService.issueVendorPayoutInvoice(id, approvedRequest, vendor);
+      await invoiceService.issueAdminSettlementInvoice(
+        id,
+        approvedRequest,
+        vendor,
+      );
+    }
 
     res.status(200).json({
       success: true,

@@ -1,29 +1,62 @@
 "use client";
 
-import React from "react";
-import { useSelector } from "react-redux";
-import { useSellerDashboardQuery } from "../../../../redux/slices/sellerApi/sellerApi";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
+import { useGetVendorNotificationsQuery } from "../../../../redux/slices/notificationApi/notificationApi";
+import { useGetVendorOrdersQuery } from "../../../../redux/slices/orderApi/orderApi";
+import { useGetReportsQuery } from "../../../../redux/slices/reportApi/reportApi";
+import { useSellerDashboardQuery } from "../../../../redux/slices/sellerApi/sellerApi";
 
+const VENDOR_PENDING_STATUSES = [
+  "pending",
+  "pending_admin_approval",
+  "pending_vendor_approval",
+  "processing",
+  "partially_accepted",
+];
+
+const formatVendorOrderStatus = (status) => {
+  const labels = {
+    pending: "Pending",
+    pending_admin_approval: "Awaiting Bazarica Approval",
+    pending_vendor_approval: "Awaiting Vendor Approval",
+    accepted: "Confirmed",
+    confirmed: "Confirmed",
+    processing: "Processing",
+    partially_accepted: "Processing",
+    delivered: "Delivered",
+    rejected: "Cancelled",
+  };
+
+  return labels[status] || "Pending";
+};
 
 export default function VendorDashboard() {
- 
-  const { user } = useSelector((state) => state.auth);
-   const {data:session,status}=useSession()
-  const vendorId = session?.user?.id 
-  console.log ("Seller Dashboard - vendorId:", vendorId);
- 
-  // console.log(session.user.id)
-
-  const {
-    data,
-    isLoading,
-    isError,
-    error,
-  } = useSellerDashboardQuery(vendorId, {
+  const { data: session } = useSession();
+  const vendorId = session?.user?.id;
+  const { data: notificationData } = useGetVendorNotificationsQuery(
+    { vendorId, limit: 5 },
+    { skip: !vendorId },
+  );
+  const { data: vendorOrdersData } = useGetVendorOrdersQuery(vendorId, {
     skip: !vendorId,
   });
+  const { data: reportsData } = useGetReportsQuery(
+    {
+      vendorEmail: session?.user?.email,
+    },
+    {
+      skip: !session?.user?.email,
+    },
+  );
+  const unreadNotifications = notificationData?.unreadCount || 0;
+
+  const { data, isLoading, isError, error } = useSellerDashboardQuery(
+    vendorId,
+    {
+      skip: !vendorId,
+    },
+  );
 
   // 🔹 Handle basic states
   if (!vendorId) {
@@ -39,9 +72,7 @@ export default function VendorDashboard() {
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <p className="text-gray-600 animate-pulse">
-          Loading your analytics…
-        </p>
+        <p className="text-gray-600 animate-pulse">Loading your analytics…</p>
       </div>
     );
   }
@@ -50,7 +81,8 @@ export default function VendorDashboard() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <p className="text-red-500 font-semibold">
-          Failed to load dashboard: {error?.data?.message || "Something went wrong"}
+          Failed to load dashboard:{" "}
+          {error?.data?.message || "Something went wrong"}
         </p>
       </div>
     );
@@ -69,6 +101,29 @@ export default function VendorDashboard() {
     pending: 0,
     rejected: 0,
   };
+  const vendorOrders = Array.isArray(vendorOrdersData?.orders)
+    ? vendorOrdersData.orders
+    : [];
+  const pendingOrders = vendorOrders.filter((order) =>
+    VENDOR_PENDING_STATUSES.includes(order.status),
+  ).length;
+  const deliveredOrders = vendorOrders.filter(
+    (order) => order.status === "delivered",
+  ).length;
+  const totalRevenue = vendorOrders
+    .filter((order) => order.status === "delivered")
+    .reduce(
+      (sum, order) => sum + Number(order.vendorTotal || order.total || 0),
+      0,
+    );
+  const activeReports = reportsData?.reports?.filter(
+    (report) => report.status !== "resolved",
+  ).length || 0;
+  const recentOrders = [...vendorOrders]
+    .sort((left, right) => {
+      return new Date(right.createdAt) - new Date(left.createdAt);
+    })
+    .slice(0, 5);
 
   // --- CHART LOGIC ---
   const totalChartPoints = weeklyStats.length;
@@ -111,36 +166,42 @@ export default function VendorDashboard() {
           {/* <button className="text-slate-500 p-2 rounded-full hover:bg-gray-100 transition-all">
             <SearchIcon className="w-6 h-6" />
           </button> */}
-          <Link href={"/sellerDashboard/vendor/orders"}>
-          <button className="relative text-slate-500 p-2 rounded-full hover:bg-gray-100 transition-all">
-            <BellIcon className="w-6 h-6" />
-            <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white animate-pulse" />
-          </button>
+          <Link href={"/sellerDashboard/vendor/notifications"}>
+            <button className="relative text-slate-500 p-2 rounded-full hover:bg-gray-100 transition-all">
+              <BellIcon className="w-6 h-6" />
+              {unreadNotifications > 0 ? (
+                <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 bg-red-500 text-white text-[10px] font-bold rounded-full border-2 border-white flex items-center justify-center animate-pulse">
+                  {unreadNotifications > 9 ? "9+" : unreadNotifications}
+                </span>
+              ) : null}
+            </button>
           </Link>
-          <button className="bg-red-500 hover:bg-red-600 text-white px-5 py-2.5 rounded-xl text-sm font-bold shadow-lg shadow-red-500/30 transition-all active:scale-95 flex items-center gap-2">
+          <Link
+            href="/sellerDashboard/vendor/my-product"
+            className="bg-red-500 hover:bg-red-600 text-white px-5 py-2.5 rounded-xl text-sm font-bold shadow-lg shadow-red-500/30 transition-all active:scale-95 flex items-center gap-2"
+          >
             <DownloadIcon className="w-4 h-4" />
-            Download
-          </button>
+            Update Products
+          </Link>
         </div>
       </div>
 
       {/* ================= Stats Grid ================= */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        {/* Still some mock numbers – you can later replace with real summary metrics */}
         <StatCard
-          title="Revenue (YTD)"
-          value="৳ 45.2K"
-          trend="+20.1%"
+          title="Revenue (Delivered)"
+          value={`৳ ${totalRevenue.toLocaleString()}`}
+          trend={`${deliveredOrders} delivered`}
           isPositive={true}
           icon={<WalletIcon className="w-6 h-6 text-red-500" />}
           iconBg="bg-red-50"
           accentColor="text-red-500"
         />
         <StatCard
-          title="Conversion Rate"
-          value="4.1%"
-          trend="+0.8%"
-          isPositive={true}
+          title="Open Orders"
+          value={pendingOrders.toString()}
+          trend={`${vendorOrders.length} total`}
+          isPositive={pendingOrders === 0}
           icon={<ActivityIcon className="w-6 h-6 text-teal-700" />}
           iconBg="bg-teal-100"
           accentColor="text-teal-700"
@@ -155,14 +216,44 @@ export default function VendorDashboard() {
           accentColor="text-indigo-500"
         />
         <StatCard
-          title="Pending Products"
-          value={statusCounts.pending.toString()}
-          trend={`${statusCounts.rejected} rejected`}
-          isPositive={statusCounts.pending === 0}
+          title="Return & Exchange"
+          value={activeReports.toString()}
+          trend={`${unreadNotifications} unread alerts`}
+          isPositive={activeReports === 0}
           icon={<DollarIcon className="w-6 h-6 text-amber-500" />}
           iconBg="bg-amber-100"
           accentColor="text-amber-500"
         />
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Link
+          href="/sellerDashboard/profile/edit-profile"
+          className="bg-white rounded-2xl border border-gray-100 shadow-lg p-5 hover:shadow-xl transition-shadow"
+        >
+          <p className="text-sm font-semibold text-slate-900">Profile Update</p>
+          <p className="text-sm text-slate-500 mt-2">
+            Update your seller profile, store details, and pickup information.
+          </p>
+        </Link>
+        <Link
+          href="/sellerDashboard/vendor/add-product"
+          className="bg-white rounded-2xl border border-gray-100 shadow-lg p-5 hover:shadow-xl transition-shadow"
+        >
+          <p className="text-sm font-semibold text-slate-900">Add Product</p>
+          <p className="text-sm text-slate-500 mt-2">
+            Create a new listing and publish it from your seller panel.
+          </p>
+        </Link>
+        <Link
+          href="/sellerDashboard/vendor/my-product"
+          className="bg-white rounded-2xl border border-gray-100 shadow-lg p-5 hover:shadow-xl transition-shadow"
+        >
+          <p className="text-sm font-semibold text-slate-900">Product Update</p>
+          <p className="text-sm text-slate-500 mt-2">
+            Open your inventory and edit pricing, stock, delivery, and offers.
+          </p>
+        </Link>
       </div>
 
       {/* ================= 3-Column Layout ================= */}
@@ -172,19 +263,19 @@ export default function VendorDashboard() {
           <div className="flex justify-between items-center mb-8">
             <div>
               <h3 className="font-bold text-xl text-slate-900">
-                Revenue Performance
+                Product Activity
               </h3>
               <p className="text-sm text-slate-500">
-                Visualization of the last 7 days of sales activity.
+                Product publishing activity from the last 7 days.
               </p>
             </div>
             <div className="flex items-center gap-2">
               <span className="text-4xl font-extrabold text-red-500">
-                +15%
+                {statusCounts.approved}
               </span>
-              <button className="text-sm font-semibold text-slate-500 hover:text-red-500 transition-colors bg-gray-100 px-3 py-1.5 rounded-lg">
-                Compare
-              </button>
+              <span className="text-sm font-semibold text-slate-500 bg-gray-100 px-3 py-1.5 rounded-lg">
+                approved
+              </span>
             </div>
           </div>
 
@@ -232,7 +323,7 @@ export default function VendorDashboard() {
                   <span key={index} className="flex-1 text-center">
                     {day}
                   </span>
-                )
+                ),
               )}
             </div>
           </div>
@@ -265,13 +356,16 @@ export default function VendorDashboard() {
             ))}
           </div>
 
-          <button className="w-full mt-8 py-3 rounded-xl text-sm font-bold text-slate-900 bg-gray-100 hover:bg-gray-200 transition-all">
+          <Link
+            href="/sellerDashboard/vendor/my-product"
+            className="w-full mt-8 py-3 rounded-xl text-sm font-bold text-slate-900 bg-gray-100 hover:bg-gray-200 transition-all text-center"
+          >
             View All Inventory
-          </button>
+          </Link>
         </div>
       </div>
 
-      {/* ================= Recent Orders (still static for now) ================= */}
+      {/* ================= Recent Orders ================= */}
       <div className="bg-white rounded-3xl border border-gray-100 shadow-xl overflow-hidden">
         <div className="p-6 border-b border-gray-100 flex flex-col sm:flex-row justify-between sm:items-center gap-4">
           <div>
@@ -282,17 +376,12 @@ export default function VendorDashboard() {
               Monitor and manage latest customer orders.
             </p>
           </div>
-
-          <div className="flex gap-2">
-            <input
-              type="text"
-              placeholder="Search ID or Customer..."
-              className="bg-gray-50 border border-gray-200 text-sm rounded-lg px-3 py-2 outline-none focus:border-red-500 w-full sm:w-auto"
-            />
-            <button className="text-sm font-bold text-red-600 bg-red-50 px-4 py-2 rounded-lg hover:bg-red-100 transition-colors">
-              Filter
-            </button>
-          </div>
+          <Link
+            href="/sellerDashboard/vendor/orders"
+            className="text-sm font-bold text-red-600 bg-red-50 px-4 py-2 rounded-lg hover:bg-red-100 transition-colors"
+          >
+            View All Orders
+          </Link>
         </div>
 
         <div className="overflow-x-auto">
@@ -301,48 +390,43 @@ export default function VendorDashboard() {
               <tr>
                 <th className="px-6 py-4 font-bold tracking-wider">Order ID</th>
                 <th className="px-6 py-4 font-bold tracking-wider">Product</th>
-                <th className="px-6 py-4 font-bold tracking-wider">
-                  Customer
-                </th>
+                <th className="px-6 py-4 font-bold tracking-wider">Customer</th>
                 <th className="px-6 py-4 font-bold tracking-wider">Status</th>
                 <th className="px-6 py-4 font-bold tracking-wider text-right">
                   Total Amount
                 </th>
                 <th className="px-6 py-4 font-bold tracking-wider text-center">
-                  Details
+                  Open
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {/* TODO: later map real recentOrders from data.recentOrders */}
-              <TableRow
-                id="#8291"
-                product="Pro Wireless Headset"
-                customer="Rahim Ahmed"
-                status="Processing"
-                amount="3,500"
-              />
-              <TableRow
-                id="#8290"
-                product="USB-C Hub Adapter"
-                customer="Karim Ullah"
-                status="Pending"
-                amount="1,200"
-              />
-              <TableRow
-                id="#8289"
-                product="Laptop Stand Alum"
-                customer="Nasreen Akter"
-                status="Shipped"
-                amount="2,100"
-              />
-              <TableRow
-                id="#8288"
-                product="Bluetooth Speaker"
-                customer="John Doe"
-                status="Delivered"
-                amount="1,800"
-              />
+              {recentOrders.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="px-6 py-10 text-center text-sm text-slate-500"
+                  >
+                    No vendor orders available yet.
+                  </td>
+                </tr>
+              ) : (
+                recentOrders.map((order) => (
+                  <TableRow
+                    key={order._id}
+                    id={`#${order._id?.slice(-6)}`}
+                    product={
+                      order.vendorItems?.length > 1
+                        ? `${order.vendorItems?.[0]?.name || "Order item"} +${order.vendorItems.length - 1} more`
+                        : order.vendorItems?.[0]?.name || "Order item"
+                    }
+                    customer={order.customer?.name || "Customer"}
+                    status={formatVendorOrderStatus(order.status)}
+                    amount={Number(order.vendorTotal || order.total || 0).toLocaleString()}
+                    href="/sellerDashboard/vendor/orders"
+                  />
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -418,13 +502,22 @@ function TopProductItem({ name, units, revenue, color }) {
   );
 }
 
-function TableRow({ id, product, customer, status, amount }) {
+function TableRow({ id, product, customer, status, amount, href }) {
   const statusConfig = {
     Pending: { color: "bg-amber-100 text-amber-700", icon: "⏳" },
     Processing: { color: "bg-blue-100 text-blue-700", icon: "⚙️" },
     Shipped: { color: "bg-indigo-100 text-indigo-700", icon: "🚚" },
     Delivered: { color: "bg-green-100 text-green-700", icon: "✅" },
     Cancelled: { color: "bg-red-50 text-red-600", icon: "❌" },
+    Confirmed: { color: "bg-emerald-100 text-emerald-700", icon: "✔️" },
+    "Awaiting Bazarica Approval": {
+      color: "bg-amber-100 text-amber-700",
+      icon: "⏳",
+    },
+    "Awaiting Vendor Approval": {
+      color: "bg-sky-100 text-sky-700",
+      icon: "🕒",
+    },
   };
 
   const config = statusConfig[status] || statusConfig["Pending"];
@@ -445,9 +538,12 @@ function TableRow({ id, product, customer, status, amount }) {
         ৳ {amount}
       </td>
       <td className="px-6 py-4 text-center">
-        <button className="text-slate-400 hover:text-red-500 transition-colors p-2 rounded-full hover:bg-gray-100">
+        <Link
+          href={href || "/sellerDashboard/vendor/orders"}
+          className="inline-flex text-slate-400 hover:text-red-500 transition-colors p-2 rounded-full hover:bg-gray-100"
+        >
           <InfoIcon className="w-5 h-5" />
-        </button>
+        </Link>
       </td>
     </tr>
   );

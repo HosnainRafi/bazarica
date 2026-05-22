@@ -1,349 +1,497 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import axios from "axios";
-import { Loader2, Eye, X } from "lucide-react";
+import { Eye, Loader2, RefreshCcw, X } from "lucide-react";
+import { useState } from "react";
+import {
+  useGetReportsQuery,
+  useResolveReportMutation,
+  useUpdateReportStatusMutation,
+} from "../../../../redux/slices/reportApi/reportApi";
+
+const STATUS_LABELS = {
+  pending_vendor_review: "Waiting for Vendor",
+  pending_admin_review: "Waiting for Bazarica",
+  approved: "Approved",
+  rejected: "Rejected",
+  resolved: "Resolved",
+};
+
+const STATUS_STYLES = {
+  pending_vendor_review: "bg-amber-100 text-amber-700",
+  pending_admin_review: "bg-sky-100 text-sky-700",
+  approved: "bg-green-100 text-green-700",
+  rejected: "bg-red-100 text-red-700",
+  resolved: "bg-gray-200 text-gray-700",
+};
+
+const TYPE_LABELS = {
+  return: "Return",
+  exchange: "Exchange",
+};
 
 export default function AdminReportsPage() {
-  const [reports, setReports] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [typeFilter, setTypeFilter] = useState("all");
   const [selectedReport, setSelectedReport] = useState(null);
-  const [loadingResolveId, setLoadingResolveId] = useState(null);
   const [zoomImage, setZoomImage] = useState(null);
 
-  const API = process.env.NEXT_PUBLIC_BACKEND_URL;
+  const { data, isLoading, refetch } = useGetReportsQuery({
+    status: statusFilter !== "all" ? statusFilter : undefined,
+    requestType: typeFilter !== "all" ? typeFilter : undefined,
+  });
+  const [updateReportStatus, { isLoading: isUpdating }] =
+    useUpdateReportStatusMutation();
+  const [resolveReport, { isLoading: isResolving }] =
+    useResolveReportMutation();
 
-  const fetchReports = async () => {
-    try {
-      setLoading(true);
-      const res = await axios.get(`${API}/user/reports`);
-      console.log("🔥 REPORTS:", res.data.reports);
-      setReports(res.data.reports || []);
-    } catch (err) {
-      console.log(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const reports = data?.reports || [];
 
-  useEffect(() => {
-    fetchReports();
-  }, []);
+  const handleDecision = async (reportId, status) => {
+    const response = await updateReportStatus({
+      id: reportId,
+      actorType: "admin",
+      status,
+    });
 
-  const handleResolve = async (id) => {
-    try {
-      setLoadingResolveId(id);
-
-      await axios.patch(`${API}/user/reports/${id}/resolve`);
-
-      setReports((prev) =>
-        prev.map((r) =>
-          r._id === id ? { ...r, status: "resolved" } : r
-        )
-      );
-
-      if (selectedReport?._id === id) {
-        setSelectedReport({ ...selectedReport, status: "resolved" });
+    if (!response.error) {
+      refetch();
+      if (selectedReport?._id === reportId) {
+        setSelectedReport(null);
       }
-    } catch (err) {
-      console.log(err);
-    } finally {
-      setLoadingResolveId(null);
     }
   };
 
-  const getConsignmentId = (order) => {
-    return order?.shipments?.[0]?.pathao?.consignmentId || "N/A";
+  const handleResolve = async (reportId) => {
+    const response = await resolveReport(reportId);
+
+    if (!response.error) {
+      refetch();
+      if (selectedReport?._id === reportId) {
+        setSelectedReport(null);
+      }
+    }
   };
 
-  if (loading) {
+  if (isLoading) {
     return (
-      <div className="flex justify-center items-center h-screen">
-        <Loader2 className="animate-spin w-6 h-6 text-orange-500" />
+      <div className="flex h-screen items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
       </div>
     );
   }
 
   return (
-    <div className="p-3 md:p-6 bg-gray-50 min-h-screen">
+    <div className="min-h-screen bg-gray-50 p-3 md:p-6">
+      <div className="mb-5 rounded-3xl bg-white p-5 shadow-sm">
+        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div>
+            <h1 className="text-lg font-bold md:text-2xl">
+              Return & Exchange Dashboard
+            </h1>
+            <p className="mt-1 text-sm text-gray-500">
+              Vendor review happens first. Bazarica makes the final decision and
+              closes the request.
+            </p>
+          </div>
 
-      {/* HEADER */}
-      <div className="flex justify-between items-center mb-5">
-        <h1 className="text-lg md:text-2xl font-bold">
-          Reports Dashboard
-        </h1>
+          <div className="flex flex-col gap-3 md:flex-row">
+            <select
+              value={typeFilter}
+              onChange={(event) => setTypeFilter(event.target.value)}
+              className="rounded-xl border border-gray-200 px-4 py-2 text-sm"
+            >
+              <option value="all">All Types</option>
+              <option value="return">Return</option>
+              <option value="exchange">Exchange</option>
+            </select>
 
-        <button
-          onClick={fetchReports}
-          className="px-4 py-2 text-sm bg-white border rounded-lg hover:bg-gray-100"
-        >
-          Refresh
-        </button>
+            <select
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              className="rounded-xl border border-gray-200 px-4 py-2 text-sm"
+            >
+              <option value="all">All Statuses</option>
+              <option value="pending_vendor_review">Waiting for Vendor</option>
+              <option value="pending_admin_review">Waiting for Bazarica</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="resolved">Resolved</option>
+            </select>
+
+            <button
+              onClick={refetch}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700"
+            >
+              <RefreshCcw className="h-4 w-4" />
+              Refresh
+            </button>
+          </div>
+        </div>
       </div>
 
-      {/* ================= DESKTOP TABLE ================= */}
-      <div className="hidden md:block bg-white rounded-xl shadow overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-gray-100 text-left">
+      <div className="hidden overflow-x-auto rounded-3xl bg-white shadow-sm md:block">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-gray-100 text-gray-600">
             <tr>
-              <th className="p-3">Product</th>
-              <th className="p-3">Customer</th>
-              <th className="p-3">Order</th>
-              <th className="p-3">Status</th>
-              <th className="p-3">Actions</th>
+              <th className="p-4">Type</th>
+              <th className="p-4">Product</th>
+              <th className="p-4">Vendor Review</th>
+              <th className="p-4">Customer</th>
+              <th className="p-4">Order</th>
+              <th className="p-4">Status</th>
+              <th className="p-4">Actions</th>
             </tr>
           </thead>
 
           <tbody>
-            {reports.map((r) => (
-              <tr key={r._id} className="border-t">
+            {reports.map((report) => {
+              const product = report.product || report.productSnapshot || {};
+              const order = report.order || report.orderSnapshot || {};
+              const customer = report.customerSnapshot || {};
 
-                <td className="p-3 flex gap-2 items-center">
-                  <img
-                    src={r.product?.imageUrl}
-                    className="w-10 h-10 rounded object-cover"
-                  />
-                  
-                  <div>
-                    <p className="font-medium">{r.product?.name}</p>
-                    <p className="text-xs text-gray-400">
-                      <span className="font-extrabold text-[12px]">৳ </span>{r.product?.price} 
+              return (
+                <tr
+                  key={report._id}
+                  className="border-t border-gray-100 align-top"
+                >
+                  <td className="p-4 font-semibold text-primary">
+                    {TYPE_LABELS[report.requestType] || report.requestType}
+                  </td>
+                  <td className="p-4">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={product.imageUrl || "/logo/bazarica-logo.png"}
+                        alt={product.name || "Requested product"}
+                        className="h-12 w-12 rounded-xl object-cover"
+                      />
+                      <div>
+                        <p className="font-medium text-gray-900">
+                          {product.name || "Saved item snapshot"}
+                        </p>
+                        <p className="text-xs text-gray-500">
+                          ৳{product.price || 0}
+                        </p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="p-4 text-xs text-gray-600">
+                    <p>{report.vendorDecision?.status || "Waiting"}</p>
+                    <p className="text-gray-400">
+                      {report.vendorName ||
+                        product.vendorName ||
+                        "Unknown vendor"}
                     </p>
-                  </div>
-                </td>
-
-                <td className="p-3 text-xs">
-                  <p>{r.userEmail}</p>
-                  <p className="text-gray-400">
-                    {r.order?.customer?.phone}
-                  </p>
-                </td>
-
-                <td className="p-3 text-xs">
-                  <p>{r.order?._id}</p>
-                  <p className="text-gray-400">
-                    CN: {getConsignmentId(r.order)}
-                  </p>
-                </td>
-
-                <td className="p-3">
-                  <span className={`px-2 py-1 text-xs rounded-full ${
-                    r.status === "resolved"
-                      ? "bg-green-100 text-green-600"
-                      : "bg-yellow-100 text-yellow-700"
-                  }`}>
-                    {r.status}
-                  </span>
-                </td>
-
-                <td className="p-3">
-                  <button
-                    onClick={() => setSelectedReport(r)}
-                    className="px-3 py-1 border rounded text-xs mr-2"
-                  >
-                    <Eye className="w-4 h-4" />
-                  </button>
-
-                  {r.status !== "resolved" && (
-                    <button
-                      onClick={() => handleResolve(r._id)}
-                      className="px-3 py-1 bg-primary font-semibold text-white rounded text-xs"
+                  </td>
+                  <td className="p-4 text-xs text-gray-600">
+                    <p>{report.userEmail}</p>
+                    <p className="text-gray-400">
+                      {customer.phone ||
+                        report.order?.customer?.phone ||
+                        "No phone"}
+                    </p>
+                  </td>
+                  <td className="p-4 text-xs text-gray-600">
+                    <p>{order._id || order.orderId || report.orderId}</p>
+                    <p className="text-gray-400">
+                      CN:{" "}
+                      {order.shipments?.[0]?.pathao?.consignmentId ||
+                        order.trackingId ||
+                        "N/A"}
+                    </p>
+                  </td>
+                  <td className="p-4">
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-semibold ${STATUS_STYLES[report.status] || "bg-gray-100 text-gray-700"}`}
                     >
-                      {loadingResolveId === r._id ? "..." : "Resolve"}
-                    </button>
-                  )}
-                </td>
+                      {STATUS_LABELS[report.status] || report.status}
+                    </span>
+                  </td>
+                  <td className="p-4">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={() => setSelectedReport(report)}
+                        className="rounded-lg border border-gray-200 px-3 py-1 text-xs"
+                      >
+                        <Eye className="h-4 w-4" />
+                      </button>
 
-              </tr>
-            ))}
+                      {report.status === "pending_admin_review" && (
+                        <>
+                          <button
+                            onClick={() =>
+                              handleDecision(report._id, "approved")
+                            }
+                            disabled={isUpdating}
+                            className="rounded-lg bg-green-600 px-3 py-1 text-xs font-semibold text-white"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            onClick={() =>
+                              handleDecision(report._id, "rejected")
+                            }
+                            disabled={isUpdating}
+                            className="rounded-lg bg-red-600 px-3 py-1 text-xs font-semibold text-white"
+                          >
+                            Reject
+                          </button>
+                        </>
+                      )}
+
+                      {["approved", "rejected"].includes(report.status) && (
+                        <button
+                          onClick={() => handleResolve(report._id)}
+                          disabled={isResolving}
+                          className="rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-white"
+                        >
+                          {isResolving ? "..." : "Resolve"}
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
-      {/* ================= MOBILE / TABLET CARD UI ================= */}
-      <div className="md:hidden space-y-3">
-        {reports.map((r) => (
-          <div
-            key={r._id}
-            className="bg-white rounded-xl shadow p-3"
-          >
+      <div className="space-y-3 md:hidden">
+        {reports.map((report) => {
+          const product = report.product || report.productSnapshot || {};
 
-            <div className="flex gap-3">
-              <img
-                src={r.product?.imageUrl}
-                className="w-14 h-14 rounded object-cover"
-              />
+          return (
+            <div
+              key={report._id}
+              className="rounded-3xl bg-white p-4 shadow-sm"
+            >
+              <div className="flex gap-3">
+                <img
+                  src={product.imageUrl || "/logo/bazarica-logo.png"}
+                  alt={product.name || "Requested product"}
+                  className="h-16 w-16 rounded-2xl object-cover"
+                />
 
-              
-
-              <div className="flex-1">
-                <p className="font-semibold text-sm">
-                  {r.product?.name}
-                </p>
-
-                <p className="text-xs text-gray-500">
-                  {r.userEmail}
-                </p>
-
-                <p className="text-xs text-gray-400">
-                  Order: {r.order?._id?.slice(0, 10)}...
-                </p>
-
-                <p className="text-xs text-blue-500">
-                  CN: {getConsignmentId(r.order)}
-                </p>
-
-                <div className="flex justify-between mt-2">
-                  <span className={`text-xs px-2 py-1 rounded-full ${
-                    r.status === "resolved"
-                      ? "bg-green-100 text-green-600"
-                      : "bg-yellow-100 text-yellow-700"
-                  }`}>
-                    {r.status}
-                  </span>
-
-                  <button
-                    onClick={() => setSelectedReport(r)}
-                    className="text-xs border bg-primary/10 border-primary/30 text-primary px-2 py-1 rounded"
+                <div className="flex-1">
+                  <p className="text-xs font-semibold uppercase text-primary">
+                    {TYPE_LABELS[report.requestType] || report.requestType}
+                  </p>
+                  <p className="font-semibold text-gray-900">
+                    {product.name || "Saved item snapshot"}
+                  </p>
+                  <p className="text-xs text-gray-500">{report.userEmail}</p>
+                  <span
+                    className={`mt-2 inline-flex rounded-full px-2 py-1 text-[11px] font-semibold ${STATUS_STYLES[report.status] || "bg-gray-100 text-gray-700"}`}
                   >
-                    View
-                  </button>
+                    {STATUS_LABELS[report.status] || report.status}
+                  </span>
                 </div>
               </div>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  onClick={() => setSelectedReport(report)}
+                  className="rounded-full border border-gray-200 px-3 py-1 text-xs"
+                >
+                  View
+                </button>
+
+                {report.status === "pending_admin_review" && (
+                  <>
+                    <button
+                      onClick={() => handleDecision(report._id, "approved")}
+                      className="rounded-full bg-green-600 px-3 py-1 text-xs font-semibold text-white"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      onClick={() => handleDecision(report._id, "rejected")}
+                      className="rounded-full bg-red-600 px-3 py-1 text-xs font-semibold text-white"
+                    >
+                      Reject
+                    </button>
+                  </>
+                )}
+
+                {["approved", "rejected"].includes(report.status) && (
+                  <button
+                    onClick={() => handleResolve(report._id)}
+                    className="rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white"
+                  >
+                    Resolve
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
-      {/* ================= MODAL ================= */}
-      {selectedReport && (() => {
+      {selectedReport &&
+        (() => {
+          const product =
+            selectedReport.product || selectedReport.productSnapshot || {};
+          const order =
+            selectedReport.order || selectedReport.orderSnapshot || {};
+          const customer = selectedReport.customerSnapshot || {};
+          const matchedItem = selectedReport?.order?.items?.find(
+            (item) =>
+              String(item.productId) === String(selectedReport?.productId),
+          );
+          const isSnapshotOnly =
+            !selectedReport.product || !selectedReport.order;
 
-        const matchedItem = selectedReport?.order?.items?.find(
-          (item) => item.productId === selectedReport?.productId
-        );
-
-        return (
-          <div className="fixed inset-0 bg-black/60 flex items-center justify-center md:p-3 p-2 z-50">
-
-            <div className="bg-white w-full max-w-3xl rounded-xl md:p-5 p-3 relative overflow-y-auto max-h-[90vh]">
-
-              <button
-                onClick={() => setSelectedReport(null)}
-                className="absolute right-3 top-3"
-              >
-                <X />
-              </button>
-
-              <h2 className="text-xl font-bold mb-4">
-                Report Details
-              </h2>
-
-              <div className="grid md:grid-cols-2 gap-4">
-
-                <div className="border rounded-lg p-3">
-                  <h3 className="font-semibold mb-2">Product</h3>
-
-                  <img
-                    src={selectedReport.product?.imageUrl}
-                    className="w-full h-40 object-cover rounded"
-                  />
-                  
-
-                  <p className="mt-2 font-medium">
-                    {selectedReport.product?.name}
-                  </p>
-
-                  <p className="text-sm">
-                    Price: <span className="font-extrabold text-[12px]">৳ </span>{matchedItem?.price || selectedReport.product?.price}
-                  </p>
-
-                  <p className="text-sm">
-                    Color: {matchedItem?.color || "N/A"}
-                  </p>
-
-                  <p className="text-sm">
-                    Size: {matchedItem?.size || "N/A"}
-                  </p>
-
-                  <p className="text-sm">
-                    Qty: {matchedItem?.quantity || 1}
-                  </p>
-
-                </div>
-
-                <div className="border rounded-lg p-3">
-                  <h3 className="font-semibold mb-2 underline">Customer</h3>
-                  <p className="text-gray-900 text-sm font-semibold"> Name:<span className="text-gray-700 font-normal"> {selectedReport.order?.customer.name
-}</span></p>
-                  <p className="text-gray-900 text-sm font-semibold">Email: <span className="text-gray-700 font-normal">{selectedReport.userEmail}</span></p>
-                  <p className="text-gray-900 text-sm font-semibold">Address:<span className="text-gray-700 font-normal">{selectedReport.order?.customer.address
-                    }</span></p>
-                    <p className="text-gray-900 text-sm font-semibold">Phone:<span className="text-gray-700 font-normal">{selectedReport.order?.customer.phone
-}</span></p>
-
-
-                  <h3 className="font-semibold mt-4 mb-2 underline">Order</h3>
-
-                  <p className="text-sm">ID: {selectedReport.order?._id}</p>
-                  <p className="text-sm">Subtotal: <span className="font-extrabold text-[12px]">৳ </span>{selectedReport.order?.subtotal}</p>
-                  <p className="text-sm">Delivery: <span className="font-extrabold  text-[12px]">৳ </span>{selectedReport.order?.deliveryCharge}</p>
-                  <p className="text-sm font-bold text-green-600">
-                    Total: <span className="font-extrabold text-[12px]">৳ </span>{selectedReport.order?.total}
-                  </p>
-
-                  <p className="text-sm mt-2 text-blue-600">
-                    ConsignmentID: {getConsignmentId(selectedReport.order)}
-                  </p>
-                </div>
-
-              </div>
-
-              <div className="mt-4 bg-gray-50 p-3 rounded border">
-                <p className="text-sm">{selectedReport.message}</p>
-              </div>
-              {selectedReport.reportImage && (
-  <div className="mt-2">
-    <p className="text-sm text-gray-700 mb-1">Report Image</p>
-
-    <img
-      src={selectedReport.reportImage}
-      onClick={() => setZoomImage(selectedReport.reportImage)}
-      className="w-40 md:w-46 md:h-46 h-40 object-cover rounded border cursor-pointer hover:opacity-80 transition"
-    />
-  </div>
-)}
-
-              {selectedReport.status !== "resolved" && (
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3">
+              <div className="relative max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-3xl bg-white p-5">
                 <button
-                  onClick={() => handleResolve(selectedReport._id)}
-                  className="mt-4 w-full bg-primary text-white py-2 rounded-full"
+                  onClick={() => setSelectedReport(null)}
+                  className="absolute right-4 top-4 rounded-full bg-gray-100 p-2"
                 >
-                  Mark as Resolved
+                  <X className="h-4 w-4" />
                 </button>
-              )}
 
+                <h2 className="text-xl font-bold text-gray-900">
+                  Request Details
+                </h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  {TYPE_LABELS[selectedReport.requestType] ||
+                    selectedReport.requestType}
+                </p>
+
+                <div className="mt-5 grid gap-4 md:grid-cols-2">
+                  <div className="rounded-2xl border border-gray-100 p-4">
+                    <img
+                      src={product.imageUrl || "/logo/bazarica-logo.png"}
+                      alt={product.name || "Requested product"}
+                      className="h-48 w-full rounded-2xl object-cover"
+                    />
+                    <p className="mt-3 text-lg font-semibold text-gray-900">
+                      {product.name || "Saved item snapshot"}
+                    </p>
+                    <p className="mt-1 text-sm text-gray-600">
+                      Price: ৳{matchedItem?.price || product.price || 0}
+                    </p>
+                    <p className="text-sm text-gray-600">
+                      Quantity: {matchedItem?.quantity || product.quantity || 1}
+                    </p>
+                    <p className="text-sm text-gray-600">
+                      Colour:{" "}
+                      {matchedItem?.color ||
+                        matchedItem?.selectedColor ||
+                        product.selectedColor ||
+                        "N/A"}
+                    </p>
+                    <p className="text-sm text-gray-600">
+                      Size:{" "}
+                      {matchedItem?.size ||
+                        matchedItem?.selectedSize ||
+                        product.selectedSize ||
+                        "N/A"}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-gray-100 p-4 text-sm text-gray-600">
+                    <p className="font-semibold text-gray-900">
+                      Customer Snapshot
+                    </p>
+                    <p className="mt-2">
+                      Name:{" "}
+                      {selectedReport.order?.customer?.name ||
+                        customer.name ||
+                        "N/A"}
+                    </p>
+                    <p>Email: {selectedReport.userEmail}</p>
+                    <p>
+                      Phone:{" "}
+                      {selectedReport.order?.customer?.phone ||
+                        customer.phone ||
+                        "N/A"}
+                    </p>
+                    <p>
+                      Address:{" "}
+                      {selectedReport.order?.customer?.address ||
+                        customer.address ||
+                        "N/A"}
+                    </p>
+
+                    <p className="mt-4 font-semibold text-gray-900">
+                      Order Snapshot
+                    </p>
+                    <p className="mt-2">
+                      Order ID:{" "}
+                      {order._id || order.orderId || selectedReport.orderId}
+                    </p>
+                    <p>
+                      Total: ৳
+                      {order.totalAmount ||
+                        order.total ||
+                        selectedReport.orderSnapshot?.total ||
+                        0}
+                    </p>
+                    <p>
+                      Tracking:{" "}
+                      {order.shipments?.[0]?.pathao?.consignmentId ||
+                        order.trackingId ||
+                        "N/A"}
+                    </p>
+                    <p className="mt-2">
+                      Vendor review:{" "}
+                      {selectedReport.vendorDecision?.status || "Waiting"}
+                    </p>
+                    <p>
+                      Bazarica review:{" "}
+                      {selectedReport.adminDecision?.status || "Waiting"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 rounded-2xl bg-gray-50 p-4 text-sm text-gray-700">
+                  <p className="font-semibold text-gray-900">
+                    Customer message
+                  </p>
+                  <p className="mt-2 whitespace-pre-line">
+                    {selectedReport.message}
+                  </p>
+                </div>
+
+                {selectedReport.reportImage && (
+                  <div className="mt-4">
+                    <p className="mb-2 text-sm font-semibold text-gray-900">
+                      Evidence
+                    </p>
+                    <img
+                      src={selectedReport.reportImage}
+                      alt="Request evidence"
+                      className="h-48 w-full cursor-zoom-in rounded-2xl object-cover"
+                      onClick={() => setZoomImage(selectedReport.reportImage)}
+                    />
+                  </div>
+                )}
+
+                {isSnapshotOnly && (
+                  <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                    This request is using the saved snapshot because current
+                    order or product data is incomplete.
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        );
-        
-      })()}
-
+          );
+        })()}
 
       {zoomImage && (
-  <div
-    className="fixed inset-0 bg-black/80 flex items-center justify-center z-[999]"
-    onClick={() => setZoomImage(null)}
-  >
-    <img
-      src={zoomImage}
-      className="max-w-[90%] max-h-[90%] rounded shadow-lg"
-    />
-  </div>
-)}
+        <div
+          className="fixed inset-0 z-999 flex items-center justify-center bg-black/80"
+          onClick={() => setZoomImage(null)}
+        >
+          <img
+            src={zoomImage}
+            alt="Request evidence"
+            className="max-h-[90%] max-w-[90%] rounded shadow-lg"
+          />
+        </div>
+      )}
     </div>
-  
-
-);
-
-  
+  );
 }

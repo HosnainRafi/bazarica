@@ -1,6 +1,7 @@
 "use client";
+import { useProductCompare } from "@/Components/Common/ProductCompareContext";
 import { isCloudinaryImage } from "@/lib/utils";
-import { Heart, Star } from "lucide-react";
+import { Heart, Scale, Star, Truck } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { FaBangladeshiTakaSign } from "react-icons/fa6";
@@ -17,8 +18,10 @@ export default function ProductCard({ product, isFavorite, onFavoriteToggle }) {
   const router = useRouter();
   const { data: session, status } = useSession();
   const [toggleFavorite] = useToggleFavoriteMutation();
+  const { addItem, isCompared } = useProductCompare();
 
   const isSeller = session?.user?.role === "seller";
+  const compared = isCompared(product._id);
 
   const handleCardClick = (e) => {
     if (
@@ -65,6 +68,29 @@ export default function ProductCard({ product, isFavorite, onFavoriteToggle }) {
     }
   };
 
+  const handleCompareClick = (e) => {
+    e.stopPropagation();
+
+    const result = addItem(product);
+
+    if (result.ok) {
+      showSuccessToast("Added to compare");
+      return;
+    }
+
+    if (result.reason === "exists") {
+      showErrorToast("This product is already in compare");
+      return;
+    }
+
+    if (result.reason === "limit") {
+      showErrorToast("You can compare up to 4 products at once");
+      return;
+    }
+
+    showErrorToast("Unable to add this product to compare");
+  };
+
   const discountPercent =
     product.originalPrice && product.originalPrice > product.price
       ? Math.round(
@@ -98,9 +124,22 @@ hover:border-[#FF4647] relative"
 
       {/* 🔥 Discount Badge */}
       {discountPercent && (
-        <div className="absolute top-4 right-4 z-10 animate-[bounce_1s_infinite] ">
+        <div
+          className="absolute top-4 right-4 z-10"
+          style={{ animation: "bounce 1s infinite" }}
+        >
           <span className="bg-red-600 text-white px-1.5 md:px-2.5 py-1  rounded-full text-[10px] md:text-[11px]  font-semibold md:font-bold shadow-sm">
             -{discountPercent}% OFF
+          </span>
+        </div>
+      )}
+
+      {product?.freeDelivery?.isActive && (
+        <div
+          className={`absolute right-3 z-10 ${discountPercent ? "top-14" : "top-4"}`}
+        >
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-1 text-[10px] font-bold text-white shadow-sm">
+            <Truck className="h-3 w-3" /> Free Delivery
           </span>
         </div>
       )}
@@ -163,12 +202,28 @@ hover:border-[#FF4647] relative"
           )}
         </div>
 
-        <button
-          onClick={() => router.push(`/products/${product._id}`)}
-          className="bg-primary text-white w-full  text-[12px] md:text-[14px] font-semibold py-1  md:py-1  rounded-xl hover:bg-red-500 transition mb-3 no-redirect"
-        >
-          Buy Now
-        </button>
+        <div className="mb-3 flex gap-2">
+          {!isSeller && (
+            <button
+              onClick={handleCompareClick}
+              className={`inline-flex items-center justify-center gap-1 rounded-xl border px-3 py-1 text-[11px] font-semibold transition no-redirect md:text-[12px] ${
+                compared
+                  ? "border-slate-900 bg-slate-900 text-white"
+                  : "border-slate-300 bg-white text-slate-700 hover:border-slate-900 hover:text-slate-900"
+              }`}
+            >
+              <Scale className="h-3.5 w-3.5" />
+              {compared ? "Compared" : "Compare"}
+            </button>
+          )}
+
+          <button
+            onClick={() => router.push(`/products/${product._id}`)}
+            className="bg-primary text-white flex-1 text-[12px] md:text-[14px] font-semibold py-1 md:py-1 rounded-xl hover:bg-red-500 transition no-redirect"
+          >
+            Buy Now
+          </button>
+        </div>
       </div>
     </div>
   );

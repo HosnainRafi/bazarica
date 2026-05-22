@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 
 import { 
-  Loader2, 
   Trash2, 
   Users, 
   Search, 
@@ -14,10 +13,13 @@ import {
   Mail,
   Edit2,
   CheckCircle2,
-  Eye
+  Eye,
+  Calendar,
+  Phone,
+  MapPin,
+  IdCard
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import toast from "react-hot-toast";
 
 export default function AdminUsersPage() {
@@ -43,11 +45,6 @@ export default function AdminUsersPage() {
       setLoading(false);
     }
   };
-
-
-  useEffect(() => {
-  console.log("All Users Data:", users);
-}, [users]);
 
   // Update role
   const handleRoleChange = async (id, newRole) => {
@@ -148,19 +145,19 @@ const handleUpdateUser = async () => {
 
   if (loading)
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-br froM-red-50 to-white">
+      <div className="flex flex-col items-center justify-center min-h-screen bg-linear-to-br froM-red-50 to-white">
         <div className="w-16 h-16 border-4 border-red-500 border-t-transparent rounded-full animate-spin mb-4"></div>
         <p className="text-xl font-semibold text-gray-700">Loading users...</p>
       </div>
     );
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-red-50 via-white to-white py-8 px-4">
+    <div className="min-h-screen bg-linear-to-br from-red-50 via-white to-white py-8 px-4">
       <div className="max-w-7xl mx-auto">
         {/* Header Section */}
         <div className="mb-8">
           <div className="flex items-center gap-3 mb-2">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-red-400 to-red-500 flex items-center justify-center shadow-lg">
+            <div className="w-12 h-12 rounded-xl bg-linear-to-br from-red-400 to-red-500 flex items-center justify-center shadow-lg">
               <Shield className="w-7 h-7 text-white" />
             </div>
             <div>
@@ -270,7 +267,7 @@ const handleUpdateUser = async () => {
           </div>
         ) : (
           <div className="bg-white rounded-2xl shadow-lg border border-gray-100 overflow-hidden">
-            <div className="h-2 bg-gradient-to-r from-red-500/70 to-red-500"></div>
+            <div className="h-2 bg-linear-to-r from-red-500/70 to-red-500"></div>
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
@@ -289,7 +286,7 @@ const handleUpdateUser = async () => {
                         {/* User */}
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-red-400 to-red-600 flex items-center justify-center text-white font-bold">
+                            <div className="w-10 h-10 rounded-full bg-linear-to-br from-red-400 to-red-600 flex items-center justify-center text-white font-bold">
                               {user.name?.charAt(0).toUpperCase() || "U"}
                             </div>
                             <div>
@@ -403,22 +400,79 @@ const handleUpdateUser = async () => {
 {/* View model */}
       {isViewOpen && selectedUser && (
   <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-    <div className="bg-white p-6 rounded-xl w-full max-w-md max-h-[80vh] overflow-y-auto">
-      <h2 className="text-xl font-bold mb-4">User Details</h2>
-
-      {Object.entries(selectedUser).map(([key, value]) => (
-        <div key={key} className="flex justify-between border-b py-1 text-sm">
-          <span className="font-medium capitalize">{key}</span>
-          <span className="text-gray-600">{value?.toString()}</span>
+    <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto shadow-2xl border border-gray-100">
+      <div className="bg-linear-to-r from-red-500 to-red-400 px-6 py-6 text-white">
+        <div className="flex items-center gap-4">
+          <div className="w-16 h-16 rounded-full bg-white/20 border border-white/30 flex items-center justify-center text-2xl font-bold">
+            {selectedUser.name?.charAt(0).toUpperCase() || "U"}
+          </div>
+          <div>
+            <h2 className="text-2xl font-bold">{selectedUser.name || "Unnamed User"}</h2>
+            <div className="flex items-center gap-2 mt-2 flex-wrap">
+              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-white text-red-500">
+                {selectedUser.role || "user"}
+              </span>
+              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-white/15 border border-white/20">
+                {selectedUser.status || "active"}
+              </span>
+            </div>
+          </div>
         </div>
-      ))}
+      </div>
 
-      <button
-        onClick={() => setIsViewOpen(false)}
-        className="mt-4 px-4 py-2 bg-red-500 text-white rounded-lg w-full"
-      >
-        Close
-      </button>
+      <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="rounded-2xl border border-gray-100 p-5">
+          <h3 className="text-lg font-semibold text-gray-900 mb-4">Personal Details</h3>
+          <ProfileRow icon={<User className="w-4 h-4 text-gray-400" />} label="Full Name" value={selectedUser.name} />
+          <ProfileRow icon={<Mail className="w-4 h-4 text-gray-400" />} label="Email" value={selectedUser.email} />
+          <ProfileRow icon={<Phone className="w-4 h-4 text-gray-400" />} label="Phone" value={selectedUser.phone} />
+          <ProfileRow icon={<IdCard className="w-4 h-4 text-gray-400" />} label="User ID" value={selectedUser._id} />
+        </div>
+
+        <div className="rounded-2xl border border-gray-100 p-5">
+          <h3 className="text-lg font-semibold text-gray-900 mb-4">Account Details</h3>
+          <ProfileRow
+            icon={<Calendar className="w-4 h-4 text-gray-400" />}
+            label="Joined"
+            value={selectedUser.createdAt ? new Date(selectedUser.createdAt).toLocaleDateString() : "Not available"}
+          />
+          <ProfileRow
+            icon={<MapPin className="w-4 h-4 text-gray-400" />}
+            label="Location"
+            value={[selectedUser.location, selectedUser.city_name, selectedUser.zone_name, selectedUser.area_name]
+              .filter(Boolean)
+              .join(", ") || "Not provided"}
+          />
+          <ProfileRow
+            icon={selectedUser.role === "seller" ? <Store className="w-4 h-4 text-gray-400" /> : <Shield className="w-4 h-4 text-gray-400" />}
+            label={selectedUser.role === "seller" ? "Store ID" : "Role"}
+            value={selectedUser.role === "seller" ? selectedUser.storeId : selectedUser.role}
+          />
+          <ProfileRow
+            icon={<User className="w-4 h-4 text-gray-400" />}
+            label="Gender"
+            value={selectedUser.gender}
+          />
+        </div>
+      </div>
+
+      <div className="px-6 pb-6 flex flex-col sm:flex-row gap-3">
+        <button
+          onClick={() => {
+            setIsViewOpen(false);
+            handleEdit(selectedUser);
+          }}
+          className="px-4 py-2.5 bg-green-500 text-white rounded-lg w-full font-semibold"
+        >
+          Edit User
+        </button>
+        <button
+          onClick={() => setIsViewOpen(false)}
+          className="px-4 py-2.5 bg-gray-200 text-gray-800 rounded-lg w-full font-semibold"
+        >
+          Close
+        </button>
+      </div>
     </div>
   </div>
 )}
@@ -464,6 +518,20 @@ const handleUpdateUser = async () => {
     </div>
   </div>
 )}
+    </div>
+  );
+}
+
+function ProfileRow({ icon, label, value }) {
+  return (
+    <div className="flex items-start gap-3 py-3 border-b last:border-b-0 border-gray-100">
+      <div className="mt-0.5">{icon}</div>
+      <div>
+        <p className="text-xs font-medium text-gray-500">{label}</p>
+        <p className="text-sm font-semibold text-gray-900 break-all">
+          {value || "Not provided"}
+        </p>
+      </div>
     </div>
   );
 }

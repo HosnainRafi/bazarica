@@ -11,7 +11,7 @@ export const adminApi = baseApi.injectEndpoints({
     deleteProduct: builder.mutation({
       query: (id) => ({
         url: `/products/delete/${id}`,
-        method: 'DELETE',
+        method: "DELETE",
       }),
       invalidatesTags: ["Products"],
     }),
@@ -26,7 +26,7 @@ export const adminApi = baseApi.injectEndpoints({
         url: "/admin/all-products",
         method: "GET",
       }),
-      providesTags: ["Products"]
+      providesTags: ["Products"],
     }),
     getAdminFlashsaleProducts: builder.query({
       query: () => ({
@@ -35,7 +35,7 @@ export const adminApi = baseApi.injectEndpoints({
       }),
       providesTags: ["FlashsaleProducts"],
     }),
-    
+
     getAllVendorsWalletSummary: builder.query({
       query: () => ({
         url: "/orders/all-vendors-wallet", // আপনার ব্যাকেন্ড রাউটের পাথ অনুযায়ী
@@ -43,7 +43,7 @@ export const adminApi = baseApi.injectEndpoints({
       }),
       providesTags: ["AdminWallet"], // ক্যাশ ম্যানেজমেন্টের জন্য ট্যাগ
     }),
-    // get all vendor walletr summery 
+    // get all vendor walletr summery
     approveFlashsale: builder.mutation({
       query: ({ id, status, startAt, endAt }) => ({
         url: `/admin/products/${id}/status`,
@@ -53,26 +53,20 @@ export const adminApi = baseApi.injectEndpoints({
       invalidatesTags: ["FlashsaleProducts"],
     }),
 
-
     getFlashSaleArchive: builder.query({
-  query: () => ({
-    url: "/products/admin/flashsale-archive",
-    method: "GET",
-  }),
-  providesTags: ["FlashsaleArchive"],
-}),
-
-
-
-
+      query: () => ({
+        url: "/products/admin/flashsale-archive",
+        method: "GET",
+      }),
+      providesTags: ["FlashsaleArchive"],
+    }),
 
     getContactMessage: builder.query({
       query: () => ({
-        url: '/contact',
+        url: "/contact",
         method: "GET",
       }),
     }),
-
 
     updateProductByAdmin: builder.mutation({
       query: ({ id, data }) => ({
@@ -81,18 +75,28 @@ export const adminApi = baseApi.injectEndpoints({
         body: data,
       }),
     }),
+    updateFreeDeliveryStatus: builder.mutation({
+      query: ({ id, action }) => ({
+        url: `/admin/products/${id}/free-delivery`,
+        method: "PATCH",
+        body: { action },
+      }),
+      invalidatesTags: ["Products", "AdminWallet"],
+    }),
+    reviewPendingProductUpdate: builder.mutation({
+      query: ({ id, action, rejectionReason }) => ({
+        url: `/admin/products/${id}/review-update`,
+        method: "PATCH",
+        body: { action, rejectionReason },
+      }),
+      invalidatesTags: ["Products"],
+    }),
     getUserReports: builder.query({
       query: () => "/user/reports",
       providesTags: ["Reports"],
     }),
-
-
   }),
 });
-
-
-
-
 
 export const {
   useDashboardMatrixQuery,
@@ -104,8 +108,8 @@ export const {
   // useGetAllProductsQuery,
   useGetAdminAllProductsQuery,
   useUpdateProductByAdminMutation,
+  useUpdateFreeDeliveryStatusMutation,
+  useReviewPendingProductUpdateMutation,
   useGetUserReportsQuery,
   useGetFlashSaleArchiveQuery,
-  
-
 } = adminApi;

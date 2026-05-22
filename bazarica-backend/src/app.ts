@@ -10,8 +10,11 @@ dotenv.config();
 import addressRoutes from "./modules/address/address.routes.js";
 import adminRoutes from "./modules/admin/admin.routes.js";
 import cartRoutes from "./modules/cart/cart.routes.js";
+import comboRoutes from "./modules/combo/combo.routes.js";
 import contactRoutes from "./modules/contact/contact.routes.js";
 import favoriteRoutes from "./modules/favorite/favorite.routes.js";
+import invoiceRoutes from "./modules/invoice/invoice.routes.js";
+import notificationRoutes from "./modules/notification/notification.routes.js";
 import orderRoutes from "./modules/order/order.routes.js";
 import productRoutes from "./modules/product/product.routes.js";
 import questionRoutes from "./modules/question/question.routes.js";
@@ -59,6 +62,7 @@ app.get("/", (req, res) => {
 // Mount routes
 app.use("/products", productRoutes);
 app.use("/cart", cartRoutes);
+app.use("/combos", comboRoutes);
 app.use("/orders", orderRoutes);
 app.use("/review", reviewRoutes);
 app.use("/questions", questionRoutes);
@@ -67,6 +71,8 @@ app.use("/seller", sellerRoutes);
 app.use("/contact", contactRoutes);
 app.use("/user", userRoutes);
 app.use("/favorites", favoriteRoutes);
+app.use("/invoices", invoiceRoutes);
+app.use("/notifications", notificationRoutes);
 app.use("/transactions", transactionRoutes);
 app.use("/withdraw", withdrawRoutes);
 app.use("/address", addressRoutes);

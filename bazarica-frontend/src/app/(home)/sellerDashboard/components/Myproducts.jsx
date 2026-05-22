@@ -1,37 +1,36 @@
 "use client";
-import { useState, useMemo } from "react";
-import Swal from "sweetalert2";
-import {
-  Edit2,
-  Search,
-  X,
-  DollarSign,
-  Box,
-  Palette,
-  Eye,
-  EyeOff,
-  ZapIcon,
-  Layers,
-  CheckCircle2,
-  Clock,
-  LayoutGrid,
-  Zap,
-  Ruler,
-  ImagePlus,
-  Tag,
-} from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Button } from "@/components/ui/button";
 import {
-  useGetSellerProductsQuery,
+  Box,
+  CheckCircle2,
+  Clock,
+  Edit2,
+  Eye,
+  EyeOff,
+  ImagePlus,
+  LayoutGrid,
+  Palette,
+  Ruler,
+  Search,
+  X,
+  Zap,
+  ZapIcon,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import { FaBangladeshiTakaSign } from "react-icons/fa6";
+import Swal from "sweetalert2";
+import { useToggleVisibilityMutation } from "../../../../../redux/api/productApi";
+import {
   useAddToFalshsaleMutation,
   useCancelFlashSaleMutation,
+  useGetSellerProductsQuery,
+  useRequestFreeDeliveryStatusMutation,
   useUpdateProductMutation,
 } from "../../../../../redux/slices/sellerApi/sellerApi";
-import { FaBangladeshiTakaSign } from "react-icons/fa6";
-import { useToggleVisibilityMutation } from "../../../../../redux/api/productApi";
+import { useGetVendorWalletQuery } from "../../../../../redux/slices/vendor-wallet/wallet";
 
 const MyProducts = ({ vendorId }) => {
   const [editingProduct, setEditingProduct] = useState(null);
@@ -48,11 +47,16 @@ const MyProducts = ({ vendorId }) => {
     refetchOnReconnect: true,
   });
 
-  const [toggleVisibility, { isLoading: toggling  }] =
+  const [toggleVisibility, { isLoading: toggling }] =
     useToggleVisibilityMutation();
-    const [updateProduct,{isLoading: updating}] = useUpdateProductMutation();
+  const [updateProduct, { isLoading: updating }] = useUpdateProductMutation();
+  const [requestFreeDeliveryStatus, { isLoading: requestingFreeDelivery }] =
+    useRequestFreeDeliveryStatusMutation();
   const [addtoFlashsale] = useAddToFalshsaleMutation();
   const [cancelFlashSale] = useCancelFlashSaleMutation();
+  const { data: walletData } = useGetVendorWalletQuery(vendorId, {
+    skip: !vendorId,
+  });
 
   const filterTabs = [
     { name: "All", icon: <LayoutGrid className="w-4 h-4" /> },
@@ -209,11 +213,42 @@ const MyProducts = ({ vendorId }) => {
         warntyPolicy: editingProduct.warntyPolicy,
       };
       await updateProduct({ id: editingProduct._id, data: payload }).unwrap();
-      Swal.fire("Updated", "Product info saved!", "success");
+      Swal.fire(
+        "Submitted",
+        "Your product update has been submitted for admin review.",
+        "success",
+      );
       setEditingProduct(null);
       refetch();
     } catch (error) {
       Swal.fire("Error", "Update failed", "error");
+    }
+  };
+
+  const handleFreeDeliveryRequest = async (product) => {
+    const requestedStatus = product?.freeDelivery?.isActive
+      ? "inactive"
+      : "active";
+
+    try {
+      await requestFreeDeliveryStatus({
+        id: product._id,
+        requestedStatus,
+      }).unwrap();
+      Swal.fire(
+        "Request submitted",
+        requestedStatus === "active"
+          ? "Free delivery activation request sent to admin."
+          : "Free delivery deactivation request sent to admin.",
+        "success",
+      );
+      refetch();
+    } catch (error) {
+      Swal.fire(
+        "Error",
+        error?.data?.message || "Free delivery request failed",
+        "error",
+      );
     }
   };
 
@@ -266,7 +301,7 @@ const MyProducts = ({ vendorId }) => {
       }
     }
   };
-   console.log("Products:", products);
+  console.log("Products:", products);
   // _________________________________
 
   if (isLoading)
@@ -278,6 +313,17 @@ const MyProducts = ({ vendorId }) => {
 
   return (
     <div className="  md:px-0 pt-2 pb-4 md:pt-0 md:pb-0 space-y-3 md:space-y-4  min-h-screen">
+      {!walletData?.wallet?.canUseFreeDelivery && (
+        <div className="mx-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-800 md:mx-0">
+          <p className="font-bold">Free delivery is currently auto-disabled.</p>
+          <p className="mt-1">
+            Your withdrawable balance is below ৳1000. Current balance: ৳
+            {walletData?.wallet?.withdrawableBalance || 0}. Top up your balance
+            before requesting activation again.
+          </p>
+        </div>
+      )}
+
       {/* Search Header */}
       <div className="flex flex-col  lg:flex-row items-center justify-between md:gap-6 gap-3 bg-white px-4 md:px-6 md:py-4 py-2  md:rounded-2xl border border-slate-200">
         <div>
@@ -405,6 +451,39 @@ const MyProducts = ({ vendorId }) => {
                 </span>
               </div>
 
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {product?.freeDelivery?.isActive && (
+                  <span className="rounded-full bg-emerald-100 px-2 py-1 text-[9px] font-bold uppercase text-emerald-700 md:text-[10px]">
+                    Free Delivery Live
+                  </span>
+                )}
+                {product?.freeDelivery?.requestStatus === "pending" && (
+                  <span className="rounded-full bg-amber-100 px-2 py-1 text-[9px] font-bold uppercase text-amber-700 md:text-[10px]">
+                    Request Pending:{" "}
+                    {product?.freeDelivery?.requestedStatus || "active"}
+                  </span>
+                )}
+                {!!product?.freeDelivery?.lastAutoDisabledReason &&
+                  !product?.freeDelivery?.isActive && (
+                    <span className="rounded-full bg-rose-100 px-2 py-1 text-[9px] font-bold uppercase text-rose-700 md:text-[10px]">
+                      Auto Disabled
+                    </span>
+                  )}
+                {product?.pendingUpdate?.status === "pending" && (
+                  <span className="rounded-full bg-blue-100 px-2 py-1 text-[9px] font-bold uppercase text-blue-700 md:text-[10px]">
+                    Update Pending Review
+                  </span>
+                )}
+                {product?.pendingUpdate?.status === "rejected" && (
+                  <span
+                    className="rounded-full bg-red-100 px-2 py-1 text-[9px] font-bold uppercase text-red-700 md:text-[10px]"
+                    title={product?.pendingUpdate?.rejectionReason || ""}
+                  >
+                    Update Rejected
+                  </span>
+                )}
+              </div>
+
               {/* Color Info */}
               {/* <div className="flex items-center gap-2 mb-4">
     <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 bg-slate-50 px-2 py-1 rounded-lg">
@@ -444,6 +523,30 @@ const MyProducts = ({ vendorId }) => {
                   </button>
                 )}
               </div>
+
+              <button
+                onClick={() => handleFreeDeliveryRequest(product)}
+                disabled={
+                  product.status !== "approved" ||
+                  product?.freeDelivery?.requestStatus === "pending" ||
+                  requestingFreeDelivery
+                }
+                className={`mt-3 w-full rounded-lg py-2 text-[10px] font-bold uppercase tracking-wide md:text-xs ${
+                  product.status !== "approved"
+                    ? "cursor-not-allowed bg-slate-50 text-slate-400"
+                    : product?.freeDelivery?.requestStatus === "pending"
+                      ? "cursor-not-allowed bg-amber-50 text-amber-700"
+                      : product?.freeDelivery?.isActive
+                        ? "bg-rose-50 text-rose-700 hover:bg-rose-100"
+                        : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                }`}
+              >
+                {product?.freeDelivery?.requestStatus === "pending"
+                  ? `Free Delivery ${product?.freeDelivery?.requestedStatus || "active"} Request Pending`
+                  : product?.freeDelivery?.isActive
+                    ? "Request Free Delivery Turn Off"
+                    : "Request Free Delivery Turn On"}
+              </button>
             </div>
           </div>
         ))}

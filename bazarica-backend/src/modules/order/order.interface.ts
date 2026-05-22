@@ -1,5 +1,16 @@
 import { ObjectId } from "mongodb";
 
+export type OrderStatus =
+  | "pending"
+  | "pending_admin_approval"
+  | "pending_vendor_approval"
+  | "accepted"
+  | "confirmed"
+  | "partially_accepted"
+  | "processing"
+  | "delivered"
+  | "rejected";
+
 export interface OrderItem {
   productId: string;
   name: string;
@@ -27,7 +38,7 @@ export interface Order {
   totalAmount: number;
   deliveryCharge: number;
   paymentMethod: string;
-  status: string;
+  status: OrderStatus;
   createdAt: Date;
   updatedAt?: Date;
 }

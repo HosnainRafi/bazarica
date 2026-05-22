@@ -1,11 +1,23 @@
 import { Request, Response } from "express";
 import { ObjectId } from "mongodb";
-import client from "../../config/db.js";
 import { AuthenticatedRequest } from "../../shared/types/express.js";
+import * as invoiceService from "../invoice/invoice.service.js";
+import { getVendorWalletWithFreeDelivery } from "../product/product.service.js";
 import * as orderService from "./order.service.js";
 import { handlePathaoEvent } from "./pathao-webhook.service.js";
 
 const PATHAO_INTEGRATION_SECRET = "f3992ecc-59da-4cbe-a049-a13da2018d51";
+const ORDER_STATUS = {
+  PENDING: "pending",
+  PENDING_ADMIN_APPROVAL: "pending_admin_approval",
+  PENDING_VENDOR_APPROVAL: "pending_vendor_approval",
+  ACCEPTED: "accepted",
+  CONFIRMED: "confirmed",
+  PARTIALLY_ACCEPTED: "partially_accepted",
+  PROCESSING: "processing",
+  DELIVERED: "delivered",
+  REJECTED: "rejected",
+} as const;
 
 export const checkoutOrder = async (
   req: AuthenticatedRequest,
@@ -48,12 +60,17 @@ export const checkoutOrder = async (
     const finalOrder = {
       ...orderData,
       items: updatedItems,
-      status: "pending",
+      status: ORDER_STATUS.PENDING_ADMIN_APPROVAL,
       adminMessage: null,
       createdAt: new Date(),
     };
 
     const result = await orderService.insertOrder(finalOrder);
+
+    await invoiceService.issueCustomerOrderInvoice(
+      String(result.insertedId),
+      finalOrder,
+    );
 
     res.status(201).json({
       success: true,
@@ -240,6 +257,12 @@ export const updateStatus = async (
     const id = req.params.id as string;
     const { vendorEmail, shipmentUpdate, status, adminMessage } = req.body;
     const isAdminAction = !vendorEmail;
+    const order = (await orderService.findOrderById(id)) as any;
+
+    if (!order) {
+      res.status(404).json({ success: false, message: "Order not found" });
+      return;
+    }
 
     // Admin message save
     if (isAdminAction && adminMessage) {
@@ -257,37 +280,140 @@ export const updateStatus = async (
     }
 
     if (!status) {
-      res
-        .status(400)
-        .json({
-          success: false,
-          message: "status is required (accepted/rejected)",
-        });
+      res.status(400).json({
+        success: false,
+        message:
+          "status is required (approved/delivered/rejected for admin or accepted/rejected for vendor)",
+      });
       return;
     }
 
-    const order = (await orderService.findOrderById(id)) as any;
+    if (isAdminAction) {
+      if (status === "approved") {
+        if (order.status === ORDER_STATUS.REJECTED) {
+          res.status(409).json({
+            success: false,
+            message: "Rejected orders cannot be approved",
+          });
+          return;
+        }
 
-    // Admin full order reject
-    if (isAdminAction && status === "rejected") {
-      await orderService.orderCollection.updateOne(
-        { _id: new ObjectId(id) },
-        { $set: { status: "rejected", updatedAt: new Date() } },
-      );
-      if (order?.shipments?.length > 0) {
+        if (order.status === ORDER_STATUS.DELIVERED) {
+          res.status(409).json({
+            success: false,
+            message: "Delivered orders cannot be moved back for approval",
+          });
+          return;
+        }
+
+        if (
+          order.status === ORDER_STATUS.PENDING_VENDOR_APPROVAL ||
+          order.status === ORDER_STATUS.CONFIRMED ||
+          order.status === ORDER_STATUS.PROCESSING ||
+          order.status === ORDER_STATUS.ACCEPTED ||
+          order.status === ORDER_STATUS.PARTIALLY_ACCEPTED
+        ) {
+          res.status(409).json({
+            success: false,
+            message: "Order has already been approved by Bazarica",
+          });
+          return;
+        }
+
         await orderService.orderCollection.updateOne(
           { _id: new ObjectId(id) },
-          { $set: { "shipments.$[].status": "rejected" } },
+          {
+            $set: {
+              status: ORDER_STATUS.PENDING_VENDOR_APPROVAL,
+              updatedAt: new Date(),
+            },
+          },
         );
+
+        res.status(200).json({
+          success: true,
+          message: "Order approved by Bazarica and sent to vendor",
+        });
+        return;
       }
-      res
-        .status(200)
-        .json({ success: true, message: "Order rejected by admin" });
+
+      if (status === "rejected") {
+        await orderService.orderCollection.updateOne(
+          { _id: new ObjectId(id) },
+          {
+            $set: {
+              status: ORDER_STATUS.REJECTED,
+              updatedAt: new Date(),
+              ...(order?.shipments?.length > 0 && {
+                "shipments.$[].status": ORDER_STATUS.REJECTED,
+              }),
+            },
+          },
+        );
+
+        if (order?.shipments?.length > 0) {
+          await orderService.orderCollection.updateOne(
+            { _id: new ObjectId(id) },
+            { $set: { "shipments.$[].status": ORDER_STATUS.REJECTED } },
+          );
+        }
+
+        res.status(200).json({
+          success: true,
+          message: "Order rejected by admin",
+        });
+        return;
+      }
+
+      if (status === "delivered") {
+        await orderService.orderCollection.updateOne(
+          { _id: new ObjectId(id) },
+          {
+            $set: {
+              status: ORDER_STATUS.DELIVERED,
+              updatedAt: new Date(),
+            },
+          },
+        );
+
+        res.status(200).json({
+          success: true,
+          message: "Order marked as delivered",
+        });
+        return;
+      }
+
+      res.status(400).json({
+        success: false,
+        message: "Admin status must be approved, rejected, or delivered",
+      });
       return;
     }
 
-    if (!order) {
-      res.status(404).json({ success: false, message: "Order not found" });
+    if (
+      order.status === ORDER_STATUS.PENDING ||
+      order.status === ORDER_STATUS.PENDING_ADMIN_APPROVAL
+    ) {
+      res.status(409).json({
+        success: false,
+        message: "Order is waiting for Bazarica approval",
+      });
+      return;
+    }
+
+    if (order.status === ORDER_STATUS.REJECTED) {
+      res.status(409).json({
+        success: false,
+        message: "Rejected orders cannot be updated by the vendor",
+      });
+      return;
+    }
+
+    if (order.status === ORDER_STATUS.DELIVERED) {
+      res.status(409).json({
+        success: false,
+        message: "Delivered orders cannot be updated by the vendor",
+      });
       return;
     }
 
@@ -358,23 +484,21 @@ export const updateStatus = async (
       (s: any) => s.status === "rejected",
     ).length;
 
-    let orderStatus = "pending";
-    if (acceptedCount === totalVendors) orderStatus = "accepted";
-    else if (rejectedCount === totalVendors) orderStatus = "rejected";
-    else if (acceptedCount > 0) orderStatus = "partially_accepted";
-    else if (rejectedCount > 0) orderStatus = "processing";
+    let orderStatus: string = ORDER_STATUS.PENDING_VENDOR_APPROVAL;
+    if (acceptedCount === totalVendors) orderStatus = ORDER_STATUS.CONFIRMED;
+    else if (rejectedCount === totalVendors)
+      orderStatus = ORDER_STATUS.REJECTED;
+    else if (rejectedCount > 0) orderStatus = ORDER_STATUS.PROCESSING;
 
     await orderService.orderCollection.updateOne(
       { _id: new ObjectId(id) },
       { $set: { status: orderStatus, updatedAt: new Date() } },
     );
 
-    res
-      .status(200)
-      .json({
-        success: true,
-        message: "Order & shipment updated successfully",
-      });
+    res.status(200).json({
+      success: true,
+      message: "Order & shipment updated successfully",
+    });
   } catch (error) {
     console.error("ERROR:", error);
     res.status(500).json({ success: false, message: "Internal Server Error" });
@@ -387,119 +511,11 @@ export const getVendorWallet = async (
 ): Promise<void> => {
   try {
     const vendorId = req.params.vendorId as string;
-    const sixDaysAgo = new Date();
-    sixDaysAgo.setDate(sixDaysAgo.getDate() - 6);
-
-    const withdrawRequestCol = client
-      .db("Bazarica")
-      .collection("withdraw-requests");
-
-    const withdrawData = await withdrawRequestCol
-      .aggregate([
-        { $match: { vendorId } },
-        {
-          $group: {
-            _id: null,
-            totalApproved: {
-              $sum: {
-                $cond: [{ $eq: ["$status", "approved"] }, "$requestAmount", 0],
-              },
-            },
-            totalPending: {
-              $sum: {
-                $cond: [{ $eq: ["$status", "pending"] }, "$requestAmount", 0],
-              },
-            },
-          },
-        },
-      ])
-      .toArray();
-
-    const paidAmount = withdrawData[0]?.totalApproved || 0;
-    const pendingAmount = withdrawData[0]?.totalPending || 0;
-
-    const walletSummary = await orderService.orderCollection
-      .aggregate([
-        { $unwind: "$shipments" },
-        { $unwind: "$shipments.items" },
-        {
-          $match: {
-            "shipments.items.vendorId": vendorId,
-            "shipments.items.payoutStatus": { $exists: true },
-          },
-        },
-        {
-          $group: {
-            _id: null,
-            totalGross: {
-              $sum: {
-                $multiply: [
-                  "$shipments.items.price",
-                  "$shipments.items.quantity",
-                ],
-              },
-            },
-            withdrawableLimit: {
-              $sum: {
-                $cond: [
-                  { $lte: ["$shipments.items.deliveredAt", sixDaysAgo] },
-                  {
-                    $multiply: [
-                      {
-                        $multiply: [
-                          "$shipments.items.price",
-                          "$shipments.items.quantity",
-                        ],
-                      },
-                      0.86,
-                    ],
-                  },
-                  0,
-                ],
-              },
-            },
-            upcoming: {
-              $sum: {
-                $cond: [
-                  { $gt: ["$shipments.items.deliveredAt", sixDaysAgo] },
-                  {
-                    $multiply: [
-                      {
-                        $multiply: [
-                          "$shipments.items.price",
-                          "$shipments.items.quantity",
-                        ],
-                      },
-                      0.86,
-                    ],
-                  },
-                  0,
-                ],
-              },
-            },
-          },
-        },
-      ])
-      .toArray();
-
-    const result = walletSummary[0] || {
-      totalGross: 0,
-      withdrawableLimit: 0,
-      upcoming: 0,
-    };
-    const currentWithdrawable =
-      result.withdrawableLimit - (paidAmount + pendingAmount);
+    const wallet = await getVendorWalletWithFreeDelivery(vendorId);
 
     res.status(200).json({
       success: true,
-      wallet: {
-        totalGrossSales: Math.round(result.totalGross),
-        totalPlatformCharge: Math.round(result.totalGross * 0.14),
-        pendingInOrders: Math.round(result.upcoming),
-        alreadyWithdrawn: Math.round(paidAmount),
-        pendingWithdrawRequest: Math.round(pendingAmount),
-        withdrawableBalance: Math.max(0, Math.round(currentWithdrawable)),
-      },
+      wallet,
     });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -511,101 +527,12 @@ export const getAllVendorsWalletSummary = async (
   res: Response,
 ): Promise<void> => {
   try {
-    const sixDaysAgo = new Date();
-    sixDaysAgo.setDate(sixDaysAgo.getDate() - 6);
-
     const vendors = await orderService.transactionCollection.find({}).toArray();
-    const withdrawRequestCol = client
-      .db("Bazarica")
-      .collection("withdraw-requests");
 
     const summary = await Promise.all(
       vendors.map(async (vendor: any) => {
         const vId = vendor.vendorId;
-
-        const withdrawData = await withdrawRequestCol
-          .aggregate([
-            { $match: { vendorId: vId } },
-            {
-              $group: {
-                _id: null,
-                totalPaid: {
-                  $sum: {
-                    $cond: [
-                      { $eq: ["$status", "approved"] },
-                      "$requestAmount",
-                      0,
-                    ],
-                  },
-                },
-                totalPendingReq: {
-                  $sum: {
-                    $cond: [
-                      { $eq: ["$status", "pending"] },
-                      "$requestAmount",
-                      0,
-                    ],
-                  },
-                },
-              },
-            },
-          ])
-          .toArray();
-
-        const paidAmount = withdrawData[0]?.totalPaid || 0;
-        const pendingRequestAmount = withdrawData[0]?.totalPendingReq || 0;
-
-        const salesSummary = await orderService.orderCollection
-          .aggregate([
-            { $unwind: "$shipments" },
-            { $unwind: "$shipments.items" },
-            {
-              $match: {
-                "shipments.items.vendorId": vId,
-                "shipments.items.payoutStatus": { $exists: true },
-              },
-            },
-            {
-              $group: {
-                _id: null,
-                totalGross: {
-                  $sum: {
-                    $multiply: [
-                      "$shipments.items.price",
-                      "$shipments.items.quantity",
-                    ],
-                  },
-                },
-                withdrawableLimit: {
-                  $sum: {
-                    $cond: [
-                      { $lte: ["$shipments.items.deliveredAt", sixDaysAgo] },
-                      {
-                        $multiply: [
-                          {
-                            $multiply: [
-                              "$shipments.items.price",
-                              "$shipments.items.quantity",
-                            ],
-                          },
-                          0.86,
-                        ],
-                      },
-                      0,
-                    ],
-                  },
-                },
-              },
-            },
-          ])
-          .toArray();
-
-        const sales = salesSummary[0] || {
-          totalGross: 0,
-          withdrawableLimit: 0,
-        };
-        const currentBalance =
-          sales.withdrawableLimit - (paidAmount + pendingRequestAmount);
+        const wallet = await getVendorWalletWithFreeDelivery(vId);
 
         return {
           vendorId: vId,
@@ -619,11 +546,13 @@ export const getAllVendorsWalletSummary = async (
             branch: vendor.details?.branchName || "N/A",
           },
           stats: {
-            totalGrossSales: Math.round(sales.totalGross),
-            totalCommission: Math.round(sales.totalGross * 0.14),
-            alreadyPaid: Math.round(paidAmount),
-            pendingWithdrawal: Math.round(pendingRequestAmount),
-            availableToWithdraw: Math.max(0, Math.round(currentBalance)),
+            totalGrossSales: wallet.totalGrossSales,
+            totalCommission: wallet.totalPlatformCharge,
+            alreadyPaid: wallet.alreadyWithdrawn,
+            pendingWithdrawal: wallet.pendingWithdrawRequest,
+            totalFreeDeliverySubsidy: wallet.totalFreeDeliverySubsidy,
+            availableToWithdraw: wallet.withdrawableBalance,
+            canUseFreeDelivery: wallet.canUseFreeDelivery,
           },
         };
       }),
@@ -635,8 +564,17 @@ export const getAllVendorsWalletSummary = async (
         totalCommission: acc.totalCommission + curr.stats.totalCommission,
         totalPaid: acc.totalPaid + curr.stats.alreadyPaid,
         totalPending: acc.totalPending + curr.stats.pendingWithdrawal,
+        totalFreeDeliverySubsidy:
+          acc.totalFreeDeliverySubsidy +
+          (curr.stats.totalFreeDeliverySubsidy || 0),
       }),
-      { totalGross: 0, totalCommission: 0, totalPaid: 0, totalPending: 0 },
+      {
+        totalGross: 0,
+        totalCommission: 0,
+        totalPaid: 0,
+        totalPending: 0,
+        totalFreeDeliverySubsidy: 0,
+      },
     );
 
     res
@@ -678,12 +616,10 @@ export const patchExistingOrders = async (
       ],
     );
 
-    res
-      .status(200)
-      .json({
-        success: true,
-        message: `${result.modifiedCount} orders updated.`,
-      });
+    res.status(200).json({
+      success: true,
+      message: `${result.modifiedCount} orders updated.`,
+    });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
   }

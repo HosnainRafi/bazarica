@@ -7,6 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
+import { useGetFavoritesQuery } from "../../../redux/api/favoriteApi";
+import { useDashboardMatrixQuery } from "../../../redux/slices/adminApi/adminApi";
+import { useGetMyOrderQuery } from "../../../redux/slices/orderApi/orderApi";
+import { useGetReportsQuery } from "../../../redux/slices/reportApi/reportApi";
+import { useSellerDashboardQuery } from "../../../redux/slices/sellerApi/sellerApi";
 import {
   User,
   Mail,
@@ -22,13 +27,19 @@ import {
 } from "lucide-react";
 import UserProfileSkeleton from "./UserProfileSkeleton";
 
+const USER_PENDING_STATUSES = [
+  "pending",
+  "pending_admin_approval",
+  "pending_vendor_approval",
+  "processing",
+  "partially_accepted",
+];
+
 const UserProfile = () => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const { data: session, status } = useSession();
-
-  console.log("Session in UserProfile:", session,status);
+  const { data: session } = useSession();
   
   useEffect(() => {
     const fetchUser = async () => {
@@ -46,10 +57,41 @@ const UserProfile = () => {
     fetchUser();
   }, []);
   
+  const role = user?.role || session?.user?.role || "user";
+    const vendorId = session?.user?.id;
+    const userEmail = session?.user?.email;
+
+    const { data: adminSummary } = useDashboardMatrixQuery(undefined, {
+      skip: role !== "admin",
+    });
+    const { data: sellerSummary } = useSellerDashboardQuery(vendorId, {
+      skip: role !== "seller" || !vendorId,
+    });
+    const { data: userOrdersData } = useGetMyOrderQuery(userEmail, {
+      skip: role !== "user" || !userEmail,
+    });
+    const { data: favoritesData } = useGetFavoritesQuery(
+      { userEmail },
+      {
+        skip: role !== "user" || !userEmail,
+      },
+    );
+    const reportParams =
+      role === "seller"
+        ? { vendorEmail: userEmail }
+        : role === "admin"
+          ? {}
+          : { userEmail };
+    const { data: reportsData } = useGetReportsQuery(reportParams, {
+      skip: role !== "admin" && !userEmail,
+    });
+
   const editProfileRoute =
-  session?.user?.role === "seller"
-    ? "/sellerDashboard/profile/edit-profile"
-    : "/user-dashboard/profile/edit-profile";
+    role === "seller"
+      ? "/sellerDashboard/profile/edit-profile"
+      : role === "admin"
+        ? "/adminDashboard/profile/edit-profile"
+        : "/user-dashboard/profile/edit-profile";
 
   if (loading) {
   return <UserProfileSkeleton />;
@@ -72,15 +114,111 @@ const UserProfile = () => {
 
   const mobile = user?.phone || "Not provided";
   const location = user?.location || "Not specified";
- const pickupLocation = `${user.city_name}, ${user.zone_name}, ${user.area_name}`;
+  const pickupLocation = [user?.city_name, user?.zone_name, user?.area_name]
+    .filter(Boolean)
+    .join(", ") || "Not specified";
 
   const gender = user?.gender || "Not specified";
-  const role = user?.role || "user";
-  const joinDate = new Date(user?.createdAt).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  const joinDate = user?.createdAt
+    ? new Date(user.createdAt).toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      })
+    : "Not available";
+  const userOrders = userOrdersData?.orders || [];
+  const favoriteCount = favoritesData?.favorites?.length || 0;
+  const reportsCount = reportsData?.reports?.length || 0;
+  const pendingUserOrders = userOrders.filter((order) =>
+    USER_PENDING_STATUSES.includes(order.status),
+  ).length;
+  const completedUserOrders = userOrders.filter(
+    (order) => order.status === "delivered",
+  ).length;
+
+  const summaryCards =
+    role === "admin"
+      ? [
+          {
+            title: "Total Orders",
+            value: adminSummary?.totalOrders || 0,
+            icon: <Award className="w-6 h-6 text-primary" />,
+            color: "red",
+          },
+          {
+            title: "Pending Orders",
+            value: adminSummary?.pendingOrders || 0,
+            icon: <Activity className="w-6 h-6 text-yellow-500" />,
+            color: "yellow",
+          },
+          {
+            title: "Total Users",
+            value: adminSummary?.totalUsers || 0,
+            icon: <Users className="w-6 h-6 text-green-500" />,
+            color: "green",
+          },
+          {
+            title: "Total Products",
+            value: adminSummary?.totalProducts || 0,
+            icon: <Shield className="w-6 h-6 text-blue-500" />,
+            color: "blue",
+          },
+        ]
+      : role === "seller"
+        ? [
+            {
+              title: "Total Products",
+              value: sellerSummary?.statusCounts?.total || 0,
+              icon: <Award className="w-6 h-6 text-primary" />,
+              color: "red",
+            },
+            {
+              title: "Pending Review",
+              value: sellerSummary?.statusCounts?.pending || 0,
+              icon: <Activity className="w-6 h-6 text-yellow-500" />,
+              color: "yellow",
+            },
+            {
+              title: "Approved",
+              value: sellerSummary?.statusCounts?.approved || 0,
+              icon: <Shield className="w-6 h-6 text-green-500" />,
+              color: "green",
+            },
+            {
+              title: "Return Requests",
+              value: reportsCount,
+              icon: <Users className="w-6 h-6 text-blue-500" />,
+              color: "blue",
+            },
+          ]
+        : [
+            {
+              title: "Total Orders",
+              value: userOrders.length,
+              icon: <Award className="w-6 h-6 text-primary" />,
+              color: "red",
+            },
+            {
+              title: "Pending Orders",
+              value: pendingUserOrders,
+              icon: <Activity className="w-6 h-6 text-yellow-500" />,
+              color: "yellow",
+            },
+            {
+              title: "Delivered",
+              value: completedUserOrders,
+              icon: <Shield className="w-6 h-6 text-green-500" />,
+              color: "green",
+            },
+            {
+              title: "Wishlist Items",
+              value: favoriteCount,
+              icon: <Users className="w-6 h-6 text-blue-500" />,
+              color: "blue",
+            },
+          ];
+  const quickStats = summaryCards.slice(0, 2);
+  const activityHeading = role === "user" ? "Account Activity" : "Overview";
 
   const getRoleColor = (role) => {
     switch (role?.toLowerCase()) {
@@ -110,7 +248,7 @@ const UserProfile = () => {
         {/* Header Card with Gradient Banner */}
         <div className="bg-white md:rounded-2xl md:shadow-sm overflow-hidden md:mb-3">
           {/* Banner */}
-          <div className="relative h-25 md:h-35 bg-gradient-to-r from-primary via-red-500 to-primary">
+          <div className="relative h-25 md:h-35 bg-linear-to-r from-primary via-red-500 to-primary">
             {/* Decorative Pattern */}
             <div className="absolute inset-0 opacity-10">
               <div className="absolute top-0 right-0 w-54 h-54 bg-white rounded-full -translate-y-1/2 translate-x-1/2"></div>
@@ -166,14 +304,25 @@ const UserProfile = () => {
 
               {/* Quick Stats */}
               <div className="hidden md:flex items-center gap-4 mt-4 md:mt-0">
-                <div className="text-center px-4 py-2 bg-red-50 md:rounded-xl border border-red-200">
-                  <p className="text-2xl font-bold text-primary">0</p>
-                  <p className="text-xs text-gray-600">Orders</p>
-                </div>
-                <div className="text-center px-4 py-2 bg-blue-50 rounded-xl border border-blue-200">
-                  <p className="text-2xl font-bold text-blue-600">0</p>
-                  <p className="text-xs text-gray-600">Wishlist</p>
-                </div>
+                {quickStats.map((stat) => (
+                  <div
+                    key={stat.title}
+                    className={`text-center px-4 py-2 rounded-xl border ${
+                      stat.color === "red"
+                        ? "bg-red-50 border-red-200"
+                        : "bg-blue-50 border-blue-200"
+                    }`}
+                  >
+                    <p
+                      className={`text-2xl font-bold ${
+                        stat.color === "red" ? "text-primary" : "text-blue-600"
+                      }`}
+                    >
+                      {stat.value}
+                    </p>
+                    <p className="text-xs text-gray-600">{stat.title}</p>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -199,7 +348,7 @@ const UserProfile = () => {
                 value={user?.name}
               />
               {
-                (session.user?.role == "seller")&&(
+                role === "seller" && (
                    <InfoItem
                 icon={<User className="w-5 h-5 text-gray-400" />}
                 label="Store ID"
@@ -222,7 +371,7 @@ const UserProfile = () => {
               
               <InfoItem
                 icon={<IdCard className="w-5 h-5 text-gray-400" />}
-                label=" My Id Number"
+                label="My Id Number"
                 value={session?.user?.id}
               />
             </div>
@@ -251,7 +400,7 @@ const UserProfile = () => {
                 value={location}
               />
               {
-                (session.user?.role == "seller")&&(
+                role === "seller" && (
                     <InfoItem
                 icon={<MapPin className="w-5 h-5 text-gray-400" />}
                 label="Pickup Location"
@@ -284,35 +433,20 @@ const UserProfile = () => {
               <Activity className="w-5 h-5 text-purple-600" />
             </div>
             <h2 className="text-xl font-bold text-gray-900">
-              Account Activity
+              {activityHeading}
             </h2>
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <ActivityCard
-              title="Total Orders"
-              value="0"
-              icon={<Award className="w-6 h-6 text-primary" />}
-              color="red"
-            />
-            <ActivityCard
-              title="Pending Orders"
-              value="0"
-              icon={<Activity className="w-6 h-6 text-yellow-500" />}
-              color="yellow"
-            />
-            <ActivityCard
-              title="Completed"
-              value="0"
-              icon={<Shield className="w-6 h-6 text-green-500" />}
-              color="green"
-            />
-            <ActivityCard
-              title="Wishlist Items"
-              value="0"
-              icon={<Users className="w-6 h-6 text-blue-500" />}
-              color="blue"
-            />
+            {summaryCards.map((card) => (
+              <ActivityCard
+                key={card.title}
+                title={card.title}
+                value={card.value}
+                icon={card.icon}
+                color={card.color}
+              />
+            ))}
           </div>
         </div>
       </div>
@@ -328,7 +462,7 @@ function InfoItem({ icon, label, value }) {
       <div className="mt-0.5">{icon}</div>
       <div className="flex-1 min-w-0">
         <p className="text-xs text-gray-500 mb-1">{label}</p>
-        <p className="text-sm font-semibold text-gray-900 break-words">
+        <p className="text-sm font-semibold text-gray-900 wrap-break-word">
           {value || "Not provided"}
         </p>
       </div>

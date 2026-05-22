@@ -1,20 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { Store, X } from "lucide-react";
 import { useSession } from "next-auth/react";
-import { Eye, Store, X } from "lucide-react";
 import Link from "next/link";
-import { MdReport } from "react-icons/md";
+import { useState } from "react";
 
 import {
   Dialog,
-  DialogTrigger,
+  DialogClose,
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogClose,
+  DialogTrigger,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 
 import { useGetMyOrderQuery } from "../../../../redux/slices/orderApi/orderApi";
 import OrdersSkeleton from "../../../Components/Common/OrdersSkeleton";
@@ -52,44 +50,114 @@ export default function OrdersPage() {
   };
 
   const getCardStatus = (order) => {
-    if (order.statusHistory?.length > 0) {
-      return (
-        order.statusHistory[0]?.message_en ||
-        order.statusHistory[0]?.message ||
-        order.statusHistory[0]?.status
-      );
+    if (
+      order.status === "pending" ||
+      order.status === "pending_admin_approval"
+    ) {
+      return "Awaiting Bazarica Approval";
     }
-    if (order.status === "accepted") return "Ready to Ship";
+    if (order.status === "pending_vendor_approval") {
+      return "Awaiting Vendor Approval";
+    }
+    if (order.status === "accepted" || order.status === "confirmed") {
+      return "Order Confirmed";
+    }
+    if (order.status === "delivered") {
+      return "Delivered";
+    }
     if (order.status === "rejected") return "Cancelled";
+    if (
+      order.status === "processing" ||
+      order.status === "partially_accepted"
+    ) {
+      return "Vendor Review In Progress";
+    }
     return "Pending";
   };
 
-const shipments = Object.values(
-  (selectedOrder?.items || []).reduce((acc, item) => {
-    if (!acc[item.vendorEmail]) {
-      // find existing shipment for this vendor
-      const existingShipment = selectedOrder?.shipments?.find(
-        (s) => s.vendorEmail === item.vendorEmail
-      );
-
-      acc[item.vendorEmail] = {
-        vendorEmail: item.vendorEmail,
-        vendorName: item.vendorName,
-        items: [],
-        status: existingShipment?.status || "pending",
-        createdAt: existingShipment?.createdAt || selectedOrder.createdAt,
-        pathao: existingShipment?.pathao || {},
-      };
+  const getShipmentStatusLabel = (order, shipment) => {
+    if (
+      order.status === "pending" ||
+      order.status === "pending_admin_approval"
+    ) {
+      return "Awaiting Bazarica Approval";
+    }
+    if (order.status === "rejected") {
+      return "Rejected";
+    }
+    if (shipment?.pathao?.orderStatus) {
+      return formatStatus(shipment.pathao.orderStatus);
+    }
+    if (
+      shipment?.status === "accepted" &&
+      (order.status === "accepted" || order.status === "confirmed")
+    ) {
+      return "Order Confirmed";
+    }
+    if (shipment?.status === "accepted") {
+      return "Vendor Confirmed";
+    }
+    if (order.status === "pending_vendor_approval") {
+      return "Awaiting Vendor Approval";
+    }
+    if (
+      order.status === "processing" ||
+      order.status === "partially_accepted"
+    ) {
+      return "Vendor Review In Progress";
+    }
+    if (order.status === "delivered") {
+      return "Delivered";
     }
 
-    acc[item.vendorEmail].items.push(item);
-    return acc;
-  }, {})
-);
-     
+    return formatStatus(shipment?.status || order.status);
+  };
 
+  const getShipmentProgress = (order, shipment) => {
+    if (
+      order.status === "pending" ||
+      order.status === "pending_admin_approval"
+    ) {
+      return 10;
+    }
+    if (order.status === "pending_vendor_approval") {
+      return 25;
+    }
+    if (order.status === "delivered") {
+      return 100;
+    }
+    if (shipment?.pathao?.orderStatus) {
+      return getProgress(shipment.pathao.orderStatus);
+    }
+    if (shipment?.status === "accepted") {
+      return 45;
+    }
 
-      
+    return 20;
+  };
+
+  const shipments = Object.values(
+    (selectedOrder?.items || []).reduce((acc, item) => {
+      if (!acc[item.vendorEmail]) {
+        // find existing shipment for this vendor
+        const existingShipment = selectedOrder?.shipments?.find(
+          (s) => s.vendorEmail === item.vendorEmail,
+        );
+
+        acc[item.vendorEmail] = {
+          vendorEmail: item.vendorEmail,
+          vendorName: item.vendorName,
+          items: [],
+          status: existingShipment?.status || "pending",
+          createdAt: existingShipment?.createdAt || selectedOrder.createdAt,
+          pathao: existingShipment?.pathao || {},
+        };
+      }
+
+      acc[item.vendorEmail].items.push(item);
+      return acc;
+    }, {}),
+  );
 
   return (
     <div className="min-h-screen px-2 md:px-0 pt-3 pb-10">
@@ -98,9 +166,7 @@ const shipments = Object.values(
       </h1>
 
       {orders.length === 0 ? (
-        <p className="text-gray-500 text-center">
-          You have no orders yet.
-        </p>
+        <p className="text-gray-500 text-center">You have no orders yet.</p>
       ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
           {orders.map((order) => {
@@ -128,6 +194,7 @@ const shipments = Object.values(
                 <div className="relative h-32 md:h-40 rounded-lg overflow-hidden mb-2">
                   <img
                     src={firstItem?.imageUrl}
+                    alt={firstItem?.name || "Order item"}
                     className="w-full h-full object-cover"
                   />
                   {moreCount > 0 && (
@@ -148,7 +215,6 @@ const shipments = Object.values(
 
                 {/* BUTTON */}
                 <Dialog>
-                  
                   <DialogTrigger asChild>
                     <button
                       onClick={() => setSelectedOrder(order)}
@@ -165,74 +231,87 @@ const shipments = Object.values(
 
                     {selectedOrder && (
                       <div className="space-y-3 md:max-h-[78vh] max-h-[74vh] overflow-y-auto">
-
-
-
                         {/* CUSTOMER INFO */}
-  <div className="bg-gradient-to-r from-gray-50 to-white border rounded-2xl p-4">
+                        <div className="bg-linear-to-r from-gray-50 to-white border rounded-2xl p-4">
+                          <div className="flex items-center justify-between mb-2">
+                            <p className="text-sm font-bold text-gray-800">
+                              Customer Information
+                            </p>
+                          </div>
 
-  <div className="flex items-center justify-between mb-2">
-    <p className="text-sm font-bold text-gray-800">
-      Customer Information
-    </p>
-  </div>
+                          <div className="space-y-2 text-xs">
+                            <div className="flex items-center gap-3">
+                              <div className="w-8 h-8 rounded-lg bg-gray-100 flex items-center justify-center">
+                                👤
+                              </div>
+                              <div>
+                                <p className="text-gray-400 text-[10px]">
+                                  Name
+                                </p>
+                                <p className="font-semibold text-gray-800">
+                                  {selectedOrder.customer?.name || "N/A"}
+                                </p>
+                              </div>
+                            </div>
 
-  <div className="space-y-2 text-xs">
+                            <div className="flex items-center gap-3">
+                              <div className="w-8 h-8 rounded-lg bg-gray-100 flex items-center justify-center">
+                                📞
+                              </div>
+                              <div>
+                                <p className="text-gray-400 text-[10px]">
+                                  Phone
+                                </p>
+                                <p className="font-semibold text-gray-800">
+                                  {selectedOrder.customer?.phone || "N/A"}
+                                </p>
+                              </div>
+                            </div>
 
-    <div className="flex items-center gap-3">
-      <div className="w-8 h-8 rounded-lg bg-gray-100 flex items-center justify-center">
-        👤
-      </div>
-      <div>
-        <p className="text-gray-400 text-[10px]">Name</p>
-        <p className="font-semibold text-gray-800">
-          {selectedOrder.customer?.name || "N/A"}
-        </p>
-      </div>
-    </div>
-
-    <div className="flex items-center gap-3">
-      <div className="w-8 h-8 rounded-lg bg-gray-100 flex items-center justify-center">
-        📞
-      </div>
-      <div>
-        <p className="text-gray-400 text-[10px]">Phone</p>
-        <p className="font-semibold text-gray-800">
-          {selectedOrder.customer?.phone || "N/A"}
-        </p>
-      </div>
-    </div>
-
-    <div className="flex items-start gap-3">
-      <div className="w-8 h-8 rounded-lg bg-gray-100 flex items-center justify-center">
-        📍
-      </div>
-      <div>
-        <p className="text-gray-400 text-[10px]">Address</p>
-        <p className="font-semibold text-gray-800 line-clamp-2">
-          {selectedOrder.customer?.address || "N/A"}
-        </p>
-      </div>
-    </div>
-
-  </div>
-</div>
+                            <div className="flex items-start gap-3">
+                              <div className="w-8 h-8 rounded-lg bg-gray-100 flex items-center justify-center">
+                                📍
+                              </div>
+                              <div>
+                                <p className="text-gray-400 text-[10px]">
+                                  Address
+                                </p>
+                                <p className="font-semibold text-gray-800 line-clamp-2">
+                                  {selectedOrder.customer?.address || "N/A"}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
 
                         {/*  SAFE SHIPMENTS FIX */}
-             { shipments.map((shipment, index) => {
-
-                  const fullTimeline = [
-                     {
+                        {shipments.map((shipment, index) => {
+                          const fullTimeline = [
+                            {
                               status: "order_placed",
                               message: "Order Placed",
                               time: shipment.createdAt,
                             },
+                            ...([
+                              "pending",
+                              "pending_admin_approval",
+                              "rejected",
+                            ].includes(selectedOrder?.status)
+                              ? []
+                              : [
+                                  {
+                                    status: "bazarica_approved",
+                                    message: "Bazarica Approved",
+                                    time: null,
+                                  },
+                                ]),
                             ...(shipment.status === "accepted"
                               ? [
                                   {
-                                    status: "seller_packed",
-                                    message: "Seller Packed",
-                                    time: shipment.createdAt,
+                                    status: "vendor_approved",
+                                    message: "Vendor Approved",
+                                    time:
+                                      shipment.updatedAt || shipment.createdAt,
                                   },
                                   ...(shipment?.pathao?.history || []),
                                 ]
@@ -247,55 +326,39 @@ const shipments = Object.values(
 
                           const subtotal = shipment.items.reduce(
                             (sum, i) => sum + i.price * i.quantity,
-                            0
+                            0,
                           );
 
-                          
-                          const progress =
-                            shipment.status === "pending"
-                              ? 20
-                              : getProgress(
-                                  shipment?.pathao?.orderStatus || ""
-                                );
+                          const progress = getShipmentProgress(
+                            selectedOrder,
+                            shipment,
+                          );
 
+                          const vendorEmail = shipment?.items?.[0]?.vendorEmail;
 
+                          const deliveryInfo =
+                            selectedOrder?.delivery?.breakdown?.find(
+                              (d) => d.vendorEmail === vendorEmail,
+                            )?.deliveryInfo;
 
-                    const vendorEmail = shipment?.items?.[0]?.vendorEmail;
-
-                    const deliveryInfo =
-                          selectedOrder?.delivery?.breakdown?.find(
-                                  (d) => d.vendorEmail === vendorEmail
-                               )?.deliveryInfo;
-
-
-                    const delivery =
-                          selectedOrder?.delivery?.breakdown?.find(
-                           (d) => d.vendorEmail === vendorEmail
+                          const delivery =
+                            selectedOrder?.delivery?.breakdown?.find(
+                              (d) => d.vendorEmail === vendorEmail,
                             )?.deliveryCharge || 0;
 
-                    // const orderStatus = shipment?.pathao?.orderStatus?.toLowerCase();
+                          // const orderStatus = shipment?.pathao?.orderStatus?.toLowerCase();
 
-                    // const isReturnable =
-                    //     orderStatus?.includes("delivered") ||
-                    //     orderStatus?.includes("returned");        
+                          // const isReturnable =
+                          //     orderStatus?.includes("delivered") ||
+                          //     orderStatus?.includes("returned");
 
+                          // Test
 
-                    // Test
-                   
-
-
-
-
-
-  
-
-                      return (
+                          return (
                             <div
                               key={index}
                               className="border rounded-2xl p-4 mb-4 bg-white shadow-sm"
                             >
-
-
                               {/* HEADER */}
                               <div className="flex justify-between items-center">
                                 <div>
@@ -309,46 +372,44 @@ const shipments = Object.values(
                                 </div>
 
                                 <span
-        className={`text-[10px] px-2 py-1 rounded-full font-medium
+                                  className={`text-[10px] px-2 py-1 rounded-full font-medium
     ${
       shipment.status === "pending"
         ? "bg-yellow-100 text-yellow-700"
         : shipment.status === "accepted"
-        ? "bg-green-100 text-green-700"
-        : "bg-gray-100 text-gray-600"
+          ? "bg-green-100 text-green-700"
+          : "bg-gray-100 text-gray-600"
     }`}
->
-  {order.status === "pending"
-  ? "Processing"
-  : order.status === "accepted"
-  ? "Ready to Ship"
-  : order.status === "rejected"
-  ? "Rejected"
-  : formatStatus(shipment?.pathao?.orderStatus || shipment.status)}
-</span>
+                                >
+                                  {order.status === "pending"
+                                    ? "Awaiting Bazarica Approval"
+                                    : getShipmentStatusLabel(order, shipment)}
+                                </span>
                               </div>
 
-                             {deliveryInfo?.dateRange && (
-  <div className="mt-3 p-2 rounded-xl bg-gray-50 border text-xs">
-    <p className="font-semibold text-gray-700 mb-1">
-      Estimated delivery on
-    </p>
+                              {deliveryInfo?.dateRange && (
+                                <div className="mt-3 p-2 rounded-xl bg-gray-50 border text-xs">
+                                  <p className="font-semibold text-gray-700 mb-1">
+                                    Estimated delivery on
+                                  </p>
 
-    <p className="text-blue-500 font-semibold">
-      {new Date(deliveryInfo.dateRange.from).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "long",
-        
-      })}{" "}
-      -{" "}
-      {new Date(deliveryInfo.dateRange.to).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "long",
-        
-      })}
-    </p>
-  </div>
-)}
+                                  <p className="text-blue-500 font-semibold">
+                                    {new Date(
+                                      deliveryInfo.dateRange.from,
+                                    ).toLocaleDateString("en-GB", {
+                                      day: "numeric",
+                                      month: "long",
+                                    })}{" "}
+                                    -{" "}
+                                    {new Date(
+                                      deliveryInfo.dateRange.to,
+                                    ).toLocaleDateString("en-GB", {
+                                      day: "numeric",
+                                      month: "long",
+                                    })}
+                                  </p>
+                                </div>
+                              )}
                               {/* PROGRESS */}
                               <div className="mt-3 rounded-full">
                                 <div className="w-full h-1.5 bg-gray-100 rounded-full">
@@ -361,171 +422,184 @@ const shipments = Object.values(
 
                               {/* ITEMS */}
                               <div className="mt-3 space-y-2">
-                       {shipment.items.map((item, i) => {
+                                {shipment.items.map((item, i) => {
+                                  const shipmentData =
+                                    selectedOrder?.shipments?.find(
+                                      (s) => s.vendorEmail === item.vendorEmail,
+                                    );
 
+                                  const status =
+                                    shipmentData?.status?.toLowerCase();
 
-              const shipmentData = selectedOrder?.shipments?.find(
-  (s) => s.vendorEmail === item.vendorEmail
-);
+                                  const isReturnable =
+                                    // status === "accepted" || // test
+                                    status === "delivered" ||
+                                    status === "returned";
 
-const status = shipmentData?.status?.toLowerCase();
+                                  return (
+                                    <div
+                                      key={i}
+                                      className="flex gap-3 bg-gray-50 p-2 rounded-xl"
+                                    >
+                                      <img
+                                        src={item.imageUrl}
+                                        alt={item.name || "Ordered item"}
+                                        className="w-12 h-12 rounded-lg object-cover"
+                                      />
+                                      <div className="text-xs">
+                                        <p className="font-medium">
+                                          {item.name}
+                                        </p>
 
-const isReturnable =
-  // status === "accepted" || // test
-  status === "delivered" ||
-  status === "returned";
+                                        <p className="text-gray-400">
+                                          Qty: {item.quantity}
+                                        </p>
 
+                                        {/* COLOR */}
+                                        {item?.color && (
+                                          <p className="text-gray-400">
+                                            Color:{" "}
+                                            <span className="text-gray-700">
+                                              {item.color}
+                                            </span>
+                                          </p>
+                                        )}
 
-         return(
-                                  <div key={i} className="flex gap-3 bg-gray-50 p-2 rounded-xl">
-                                    <img
-                                      src={item.imageUrl}
-                                      className="w-12 h-12 rounded-lg object-cover"
-                                    />
-                                    <div className="text-xs">
-  <p className="font-medium">{item.name}</p>
+                                        {/* SIZE */}
+                                        {item?.size && (
+                                          <p className="text-gray-400">
+                                            Size:{" "}
+                                            <span className="text-gray-700">
+                                              {item.size}
+                                            </span>
+                                          </p>
+                                        )}
 
-  <p className="text-gray-400">
-    Qty: {item.quantity}
-  </p>
+                                        {/* PRICE */}
+                                        <p className="text-gray-400 flex gap-1">
+                                          Price:
+                                          <span className="text-green-600">
+                                            <span className="font-extrabold mr-0.5">
+                                              ৳
+                                            </span>
+                                            {item.price}
+                                          </span>
+                                        </p>
 
-  {/* COLOR */}
-  {item?.color && (
-    <p className="text-gray-400">
-      Color: <span className="text-gray-700">{item.color}</span>
-    </p>
-  )}
-
-  {/* SIZE */}
-  {item?.size && (
-    <p className="text-gray-400">
-      Size: <span className="text-gray-700">{item.size}</span>
-    </p>
-  )}
-
-  {/* PRICE */}
-  <p className="text-gray-400 flex gap-1">
-    Price:
-    <span className="text-green-600">
-      <span className="font-extrabold mr-0.5">৳</span>
-      {item.price}
-    </span>
-  </p>
-
-  {isReturnable && (
-  <Link
-  href={`/user-dashboard/reports/${selectedOrder._id}?productId=${item.productId}`}
-  className="mt-2 inline-block text-[10px] border border-red-500 bg-primary text-white px-3 py-1 rounded-full"
->
-  Return / Refund
-</Link>
-)}
-</div>
-
-
-                                    
-                                  </div>
-         )
-
-
-
-
-
-
- 
-                        })}
-
-                               
-
-                            
+                                        {isReturnable && (
+                                          <Link
+                                            href={`/user-dashboard/reports/${selectedOrder._id}?productId=${item.productId}`}
+                                            className="mt-2 inline-block text-[10px] border border-red-500 bg-primary text-white px-3 py-1 rounded-full"
+                                          >
+                                            Return / Refund
+                                          </Link>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
                               </div>
 
                               {/* TIMELINE */}
                               <div className="mt-4 relative space-y-6">
+                                {/* Vertical Center Line */}
+                                <div className="absolute left-2 top-1 bottom-1 w-px bg-gray-200" />
 
-  {/* Vertical Center Line */}
-  <div className="absolute left-2 top-1 bottom-1 w-[1px] bg-gray-200" />
+                                {visibleTimeline.map((step, idx) => {
+                                  const isLatest = idx === 0;
 
-  {visibleTimeline.map((step, idx) => {
-    const isLatest = idx === 0;
+                                  return (
+                                    <div
+                                      key={idx}
+                                      className="relative flex gap-3"
+                                    >
+                                      {/* DOT */}
+                                      <div className="relative z-10 flex items-center justify-center w-4 h-4">
+                                        {/* SHADOW (perfect circle) */}
+                                        {isLatest && (
+                                          <span className="absolute w-3.5 h-3.5 rounded-full bg-red-500/40 animate-ping"></span>
+                                        )}
 
-    return (
-      <div key={idx} className="relative flex gap-3">
+                                        {/* DOT */}
+                                        <div
+                                          className={`w-3 h-3 rounded-full ${
+                                            isLatest
+                                              ? "bg-red-500"
+                                              : "bg-gray-300"
+                                          }`}
+                                        />
+                                      </div>
+                                      {/* CONTENT */}
+                                      <div className="flex-1 pb-2">
+                                        <p
+                                          className={`text-xs font-semibold ${
+                                            isLatest
+                                              ? "text-red-500"
+                                              : "text-gray-700"
+                                          }`}
+                                        >
+                                          {step.message ||
+                                            formatStatus(step.status)}
+                                        </p>
 
-        {/* DOT */}
-       <div className="relative z-10 flex items-center justify-center w-4 h-4">
+                                        <p className="text-[10px] text-gray-400">
+                                          {step.time
+                                            ? new Date(
+                                                step.time,
+                                              ).toLocaleString()
+                                            : ""}
+                                        </p>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
 
-  {/* SHADOW (perfect circle) */}
-  {isLatest && (
-    <span className="absolute w-3.5 h-3.5 rounded-full bg-red-500/40 animate-ping"></span>
-  )}
-
-  {/* DOT */}
-  <div
-    className={`w-3 h-3 rounded-full ${
-      isLatest ? "bg-red-500" : "bg-gray-300"
-    }`}
-  />
-
-</div>
-        {/* CONTENT */}
-        <div className="flex-1 pb-2">
-          <p
-            className={`text-xs font-semibold ${
-              isLatest ? "text-red-500" : "text-gray-700"
-            }`}
-          >
-            {step.message || formatStatus(step.status)}
-          </p>
-
-          <p className="text-[10px] text-gray-400">
-            {step.time
-              ? new Date(step.time).toLocaleString()
-              : ""}
-          </p>
-        </div>
-      </div>
-    );
-  })}
-
-  {/* BUTTON */}
-  {reversedTimeline.length > 2 && (
-    <div className="text-center ">
-      <button
-        size="sm"
-        variant="outline"
-        onClick={() =>
-          setShowFullTimeline((prev) => ({
-            ...prev,
-            [index]: !prev[index],
-          }))
-        }
-        className="px-2 py-1 text-[10px] border border-primary/40 rounded-full text-gray-600  "
-      >
-        {showFullTimeline[index]
-          ? "Hide Details"
-          : "Delivery Details"}
-      </button>
-    </div>
-  )}
-  
-</div>
+                                {/* BUTTON */}
+                                {reversedTimeline.length > 2 && (
+                                  <div className="text-center ">
+                                    <button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() =>
+                                        setShowFullTimeline((prev) => ({
+                                          ...prev,
+                                          [index]: !prev[index],
+                                        }))
+                                      }
+                                      className="px-2 py-1 text-[10px] border border-primary/40 rounded-full text-gray-600  "
+                                    >
+                                      {showFullTimeline[index]
+                                        ? "Hide Details"
+                                        : "Delivery Details"}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
 
                               {/* SUMMARY */}
                               <div className="border-t mt-3 pt-3 text-xs md:text-sm">
                                 <div className="flex justify-between text-gray-500">
                                   <span>Subtotal</span>
-                                  <span className="flex gap-0.5"><span className="font-extrabold">৳</span>{subtotal}</span>
+                                  <span className="flex gap-0.5">
+                                    <span className="font-extrabold">৳</span>
+                                    {subtotal}
+                                  </span>
                                 </div>
 
                                 <div className="flex justify-between text-gray-500">
                                   <span>Delivery Fee</span>
-                                  <span className="flex gap-0.5"><span className="font-extrabold">৳</span>{delivery}</span>
+                                  <span className="flex gap-0.5">
+                                    <span className="font-extrabold">৳</span>
+                                    {delivery}
+                                  </span>
                                 </div>
 
                                 <div className="flex justify-between font-bold text-green-600 border-t pt-1">
                                   <span>Total</span>
-                                  <span  className="flex gap-0.5"><span className="font-extrabold">৳</span>{subtotal + delivery}</span>
+                                  <span className="flex gap-0.5">
+                                    <span className="font-extrabold">৳</span>
+                                    {subtotal + delivery}
+                                  </span>
                                 </div>
                               </div>
                             </div>

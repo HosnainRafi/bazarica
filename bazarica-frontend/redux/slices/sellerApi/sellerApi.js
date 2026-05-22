@@ -17,8 +17,6 @@ const calcWeeklyStatsFromProducts = (products) => {
 
 export const sellerApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
-    
-
     postMyRequest: builder.mutation({
       query: (data) => ({
         url: "/seller/request",
@@ -33,7 +31,7 @@ export const sellerApi = baseApi.injectEndpoints({
         method: "PATCH",
         body: data,
       }),
-       invalidatesTags: ["SellerRequest"],
+      invalidatesTags: ["SellerRequest"],
     }),
 
     getSellersRequest: builder.query({
@@ -49,7 +47,6 @@ export const sellerApi = baseApi.injectEndpoints({
         url: "/products/add",
         method: "POST",
         body: data,
-        
       }),
       invalidatesTags: ["SellerProduct"],
     }),
@@ -62,30 +59,39 @@ export const sellerApi = baseApi.injectEndpoints({
       }),
     }),
 
+    requestFreeDeliveryStatus: builder.mutation({
+      query: ({ id, requestedStatus }) => ({
+        url: `/products/${id}/free-delivery/request`,
+        method: "PATCH",
+        body: { requestedStatus },
+      }),
+      invalidatesTags: ["SellerProduct", "Wallet"],
+    }),
+
     getSellerProducts: builder.query({
       query: (vendorId) => ({
         url: `/seller/${vendorId}`,
         method: "GET",
       }),
-       providesTags: ["SellerProduct"],
+      providesTags: ["SellerProduct"],
     }),
-  //for falsh sale request
+    //for falsh sale request
     addToFalshsale: builder.mutation({
-  query: ({ id, flashSalePrice }) => ({ 
-    url: `/products/${id}/flash-sale-request`,
-    method: "PATCH",
-    body: { flashSalePrice }, 
-  }),
-  invalidatesTags: ["SellerProduct"], 
-}),
-//  for flash cancel request
+      query: ({ id, flashSalePrice }) => ({
+        url: `/products/${id}/flash-sale-request`,
+        method: "PATCH",
+        body: { flashSalePrice },
+      }),
+      invalidatesTags: ["SellerProduct"],
+    }),
+    //  for flash cancel request
     cancelFlashSale: builder.mutation({
-    query: (id) => ({
-      url: `/products/${id}/cancel-flash-sale`, 
-      method: "PATCH",
-    })
-  }),
-   
+      query: (id) => ({
+        url: `/products/${id}/cancel-flash-sale`,
+        method: "PATCH",
+      }),
+    }),
+
     deleteProduct: builder.mutation({
       query: (id) => ({
         url: `/products/delete/${id}`,
@@ -95,24 +101,17 @@ export const sellerApi = baseApi.injectEndpoints({
 
     //  SELLER DASHBOARD ENDPOINT
     sellerDashboard: builder.query({
-    
       query: (vendorId) => ({
-        url: `/seller/${vendorId}`,  
+        url: `/seller/${vendorId}`,
         method: "GET",
       }),
 
       // dashboarf data calculate
       transformResponse: (sellerProducts) => {
         // (1)  status count
-        const approved = sellerProducts.filter(
-          (p) => p.status === "approved"
-        );
-        const pending = sellerProducts.filter(
-          (p) => p.status === "pending"
-        );
-        const rejected = sellerProducts.filter(
-          (p) => p.status === "rejected"
-        );
+        const approved = sellerProducts.filter((p) => p.status === "approved");
+        const pending = sellerProducts.filter((p) => p.status === "pending");
+        const rejected = sellerProducts.filter((p) => p.status === "rejected");
 
         const statusCounts = {
           total: sellerProducts.length,
@@ -148,12 +147,10 @@ export const sellerApi = baseApi.injectEndpoints({
       },
     }),
 
-
     getVendors: builder.query({
-  query: () => "/user/vendors",
-  providesTags: ["Vendors"],
-}),
-
+      query: () => "/user/vendors",
+      providesTags: ["Vendors"],
+    }),
   }),
 });
 
@@ -165,6 +162,7 @@ export const {
   useAddProductMutation,
   useUpdateProductMutation,
   useGetSellerProductsQuery,
+  useRequestFreeDeliveryStatusMutation,
   useDeleteProductMutation,
   useAddToFalshsaleMutation,
   useCancelFlashSaleMutation,

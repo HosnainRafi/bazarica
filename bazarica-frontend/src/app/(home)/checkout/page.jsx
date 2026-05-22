@@ -3,32 +3,76 @@
 import { Input } from "@/components/ui/input";
 import axios from "axios";
 import {
-  Truck,
-  CreditCard,
-  PackageSearch,
-  MapPin,
-  ShoppingBag,
   ChevronRight,
-  ShieldCheck,
   Info,
-  CheckCircle2,
-  
+  PackageSearch,
+  ShieldCheck,
+  ShoppingBag,
+  Truck,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Fragment, useEffect, useMemo, useState } from "react";
-import Swal from "sweetalert2";
+import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useDispatch, useSelector } from "react-redux";
+import Swal from "sweetalert2";
 
+import Link from "next/link";
 import {
   useAddCartCheckoutSummaryMutation,
   useClearCartAfterCheckoutMutation,
 } from "../../../../redux/slices/cartApi/cartApi";
-import { usePostMyOrderMutation } from "../../../../redux/slices/orderApi/orderApi";
 import { clearSelectedCartIds } from "../../../../redux/slices/checkoutSlice";
+import { usePostMyOrderMutation } from "../../../../redux/slices/orderApi/orderApi";
 import AddressManagement from "../../../Components/AddressManagement";
-import Link from "next/link";
+
+const allocateComboUnitPrices = (combo) => {
+  const items = combo?.items || [];
+  const comboPrice = Number(combo?.comboPrice || 0);
+  const totalOriginalPrice = Number(
+    combo?.totalOriginalPrice ||
+      items.reduce((sum, item) => sum + Number(item.effectivePrice || 0), 0),
+  );
+
+  if (!items.length) {
+    return [];
+  }
+
+  if (!totalOriginalPrice) {
+    const evenShare = Number((comboPrice / items.length).toFixed(2));
+    return items.map((item, index) => ({
+      ...item,
+      allocatedPrice:
+        index === items.length - 1
+          ? Number((comboPrice - evenShare * (items.length - 1)).toFixed(2))
+          : evenShare,
+    }));
+  }
+
+  let allocatedSoFar = 0;
+
+  return items.map((item, index) => {
+    if (index === items.length - 1) {
+      return {
+        ...item,
+        allocatedPrice: Number((comboPrice - allocatedSoFar).toFixed(2)),
+      };
+    }
+
+    const allocatedPrice = Number(
+      (
+        (Number(item.effectivePrice || 0) / totalOriginalPrice) *
+        comboPrice
+      ).toFixed(2),
+    );
+    allocatedSoFar += allocatedPrice;
+
+    return {
+      ...item,
+      allocatedPrice,
+    };
+  });
+};
 
 export default function CheckoutPage() {
   const { productId } = useParams();
@@ -167,6 +211,60 @@ export default function CheckoutPage() {
     setValue("delivery_area", selectedAddress.area_name || "");
   }, [selectedAddress, setValue]);
 
+  const getCartItemUnitPrice = (item) => {
+    if (item.cartType === "combo") {
+      return Number(item.combo?.comboPrice || 0);
+    }
+
+    return getProductPrice(item.product);
+  };
+
+  const expandCartItemForDelivery = (item) => {
+    if (item.cartType === "combo") {
+      return (item.combo?.items || []).map((comboItem) => ({
+        productId: comboItem.productId,
+        vendorId: comboItem.vendorId,
+        vendorEmail: comboItem.vendorEmail,
+        weight: comboItem.weight,
+        quantity: item.quantity,
+      }));
+    }
+
+    return [
+      {
+        productId: item.product._id,
+        vendorId: item.product.vendorId,
+        vendorEmail: item.product.vendorEmail,
+        weight: item.product.weight,
+        quantity: item.quantity,
+      },
+    ];
+  };
+
+  const buildComboOrderItems = (item) => {
+    const combo = item.combo;
+    const allocatedItems = allocateComboUnitPrices(combo);
+
+    return allocatedItems.map((comboItem) => ({
+      productId: comboItem.productId,
+      name: comboItem.name,
+      imageUrl: comboItem.imageUrl,
+      brand: comboItem.brand,
+      price: comboItem.allocatedPrice,
+      originalPrice: comboItem.originalPrice,
+      flashSalePrice: comboItem.flashSalePrice,
+      status: "approved",
+      orderStatus: "pending",
+      quantity: item.quantity,
+      vendorId: comboItem.vendorId,
+      vendorName: comboItem.vendorName,
+      vendorEmail: comboItem.vendorEmail,
+      areaId: comboItem.areaId,
+      comboId: combo?._id,
+      comboName: combo?.comboName,
+    }));
+  };
+
   //console.log(checkoutData?.deliveryCharge);
   const singleTotalProductWeight = product?.weight * quantity;
   const singleTotalPrice = product?.price * quantity;
@@ -222,13 +320,7 @@ export default function CheckoutPage() {
 
     try {
       const items = isMultiCheckout
-        ? cartItems.map((item) => ({
-            productId: item.product._id,
-            vendorId: item.product.vendorId,
-            vendorEmail: item.product.vendorEmail,
-            weight: item.product.weight,
-            quantity: item.quantity,
-          }))
+        ? cartItems.flatMap((item) => expandCartItemForDelivery(item))
         : [
             {
               productId: product._id,
@@ -252,7 +344,10 @@ export default function CheckoutPage() {
 
       console.log("POST payload:", payload);
 
-      const res = await axios.post(`${process.env.NEXT_PUBLIC_BACKEND_URL}/cart/calculate-delivery`, payload);
+      const res = await axios.post(
+        `${process.env.NEXT_PUBLIC_BACKEND_URL}/cart/calculate-delivery`,
+        payload,
+      );
       setDeliveryData(res.data);
       setDeliveryCharge(res.data?.deliveryCharge || 0);
     } catch (err) {
@@ -305,9 +400,8 @@ export default function CheckoutPage() {
   };
 
   const subtotal = isMultiCheckout
-    ? cartItems.reduce((s, i) => {
-        const itemPrice = getProductPrice(i.product);
-        return s + itemPrice * i.quantity;
+    ? cartItems.reduce((sum, item) => {
+        return sum + getCartItemUnitPrice(item) * item.quantity;
       }, 0)
     : getProductPrice(product) * quantity;
 
@@ -331,7 +425,11 @@ export default function CheckoutPage() {
     }
 
     const items = isMultiCheckout
-      ? cartItems.map((item) => {
+      ? cartItems.flatMap((item) => {
+          if (item.cartType === "combo") {
+            return buildComboOrderItems(item);
+          }
+
           const itemPrice = getProductPrice(item.product);
           return {
             productId: item.product._id,
@@ -370,14 +468,14 @@ export default function CheckoutPage() {
             vendorId: product.vendorId,
             vendorEmail: product.vendorEmail,
             vendorName: product.vendorName,
-            
+
             areaId: product.areaId,
           },
         ];
 
     const finalCustomer = onSelectedAddress
       ? {
-          name: onSelectedAddress.name ,
+          name: onSelectedAddress.name,
           phone: onSelectedAddress.phone,
           email: session?.user?.email,
           city_name: onSelectedAddress.city_name,
@@ -404,7 +502,7 @@ export default function CheckoutPage() {
       items,
       subtotal,
       deliveryCharge,
-      delivery:deliveryData,
+      delivery: deliveryData,
       total,
       paymentMethod: data.payment,
       deliveryMethod: "pathao",
@@ -446,9 +544,9 @@ export default function CheckoutPage() {
           </h1>
           <div className="flex items-center justify-center gap-2 text-sm font-medium text-slate-400">
             <Link href="/user-dashboard/my-cart">
-            <span className="text-primary hover:text-3xl">Cart</span>
+              <span className="text-primary hover:text-3xl">Cart</span>
             </Link>
-            
+
             <ChevronRight size={14} />
             <span className="text-slate-900 border-b-2 border-primary/80 pb-1">
               Details & Shipping
@@ -464,7 +562,7 @@ export default function CheckoutPage() {
         >
           {/* 📝 LEFT: Shipping Info */}
           <div className="lg:col-span-7 space-y-8">
-            <div className="bg-white  py-3 px-3 md:px-10 md:py-7 rounded-[2rem] shadow-[0_10px_50px_rgba(0,0,0,0.04)] border border-slate-100">
+            <div className="bg-white  py-3 px-3 md:px-10 md:py-7 rounded-4xl shadow-[0_10px_50px_rgba(0,0,0,0.04)] border border-slate-100">
               <div className="flex items-center gap-4 mb-5">
                 <div className="w-12 h-12 bg-red-50 text-primary rounded-2xl flex items-center justify-center">
                   <PackageSearch size={24} />
@@ -518,12 +616,9 @@ export default function CheckoutPage() {
                     Promo code
                   </label>
                   <Input
-                   
                     className="h-12 rounded-xl border-slate-200 focus:ring-red-500 focus:border-red-500 transition-all shadow-sm placeholder:text-[13px]"
                     placeholder="Enter your promo code"
-                    
                   />
-                  
                 </div>
 
                 {/* <div className="space-y-2">
@@ -571,8 +666,6 @@ export default function CheckoutPage() {
                   {...register("delivery_area_id", { required: true })}
                 />
                 <input type="hidden" {...register("delivery_area")} /> */}
-
-                
 
                 {/* <div className="md:col-span-2 mt-2">
                   <div className="p-5 rounded-2xl border border-red-100 bg-red-50/50">
@@ -642,10 +735,25 @@ export default function CheckoutPage() {
                     cartItems.map((item) => (
                       <PremiumRow
                         key={item._id}
-                        product={item.product}
+                        product={
+                          item.cartType === "combo"
+                            ? {
+                                name: item.combo?.comboName,
+                                imageUrl: item.combo?.items?.[0]?.imageUrl,
+                                status: "combo",
+                              }
+                            : item.product
+                        }
                         qty={item.quantity}
                         color={item.selectedColor}
                         size={item.selectedSize}
+                        isCombo={item.cartType === "combo"}
+                        comboItems={item.combo?.items}
+                        forcedPrice={
+                          item.cartType === "combo"
+                            ? getCartItemUnitPrice(item)
+                            : undefined
+                        }
                       />
                     ))}
                 </div>
@@ -665,6 +773,14 @@ export default function CheckoutPage() {
                       {isCalculating ? "Calculating..." : `${deliveryCharge}৳`}
                     </span>
                   </div>
+                  {!!deliveryData?.breakdown?.some(
+                    (item) => item.hasFreeDelivery,
+                  ) && (
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-700">
+                      Free delivery applied to eligible products. The vendor
+                      covers that delivery portion.
+                    </div>
+                  )}
                   <div className="flex justify-between text-2xl font-black pt-4 border-t border-gray-400/60 mt-2">
                     <span>Total</span>
                     <span className="text-red-600 underline decoration-red-500/30 underline-offset-8">
@@ -725,18 +841,28 @@ export default function CheckoutPage() {
 }
 
 // 💎 Modern Product Row Component
-function PremiumRow({ product, qty, color, size }) {
+function PremiumRow({
+  product,
+  qty,
+  color,
+  size,
+  isCombo = false,
+  comboItems = [],
+  forcedPrice,
+}) {
   //  Determine which price to show
   const displayPrice =
-    product.status === "flashSale" && product.flashSalePrice
-      ? product.flashSalePrice
-      : product.price;
+    typeof forcedPrice === "number"
+      ? forcedPrice
+      : product.status === "flashSale" && product.flashSalePrice
+        ? product.flashSalePrice
+        : product.price;
 
   const totalPrice = displayPrice * qty;
 
   return (
     <div className="flex items-center gap-5 group">
-      <div className="relative w-17 h-17 rounded-2xl text-gray-900 overflow-hidden border border-white/10 bg-white/5 flex-shrink-0">
+      <div className="relative w-17 h-17 rounded-2xl text-gray-900 overflow-hidden border border-white/10 bg-white/5 shrink-0">
         <img
           src={product.imageUrl}
           alt={product.name}
@@ -748,15 +874,36 @@ function PremiumRow({ product, qty, color, size }) {
             FLASH SALE
           </div>
         )}
+        {isCombo && (
+          <div className="absolute bottom-1 left-3 bg-emerald-600 text-white text-[6px] px-1 py-0.5 rounded-lg font-bold">
+            COMBO
+          </div>
+        )}
       </div>
       {/* { console.log("Product in PremiumRow:", product) } */}
       <div className="flex-1 min-w-0">
         <h4 className="text-sm font-bold text-gray-900 truncate group-hover:text-primary transition-colors">
           {product.name}
         </h4>
-        <p className="text-[10px] text-gray-700 font-bold uppercase tracking-wider mt-1">
-          {color || ""} {size || ""}
-        </p>
+        {isCombo ? (
+          <p className="mt-1 text-[10px] text-slate-600 font-semibold uppercase tracking-wide">
+            Includes {comboItems.length} products
+          </p>
+        ) : null}
+        {product?.freeDelivery?.isActive && (
+          <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+            <Truck size={12} /> Free Delivery
+          </div>
+        )}
+        {isCombo ? (
+          <p className="text-[10px] text-gray-700 font-bold uppercase tracking-wider mt-1">
+            {(comboItems || []).map((item) => item.name).join(", ")}
+          </p>
+        ) : (
+          <p className="text-[10px] text-gray-700 font-bold uppercase tracking-wider mt-1">
+            {color || ""} {size || ""}
+          </p>
+        )}
         <div className="flex justify-between items-end mt-2">
           <p className="text-xs text-slate-600 font-medium bg-white/5 px-2 py-0.5 rounded-md">
             Qty: {qty}

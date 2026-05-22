@@ -1,36 +1,40 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import axios from "axios";
-import Swal from "sweetalert2";
 import {
-  Trash2,
+  Box,
   CheckCircle,
-  Info,
-  RefreshCw,
-  Search,
+  ChevronDown,
+  Edit,
   Eye,
   EyeOff,
-  Package,
-  User,
+  Filter,
+  Info,
   MoreVertical,
-  X,Edit,ChevronDown, Filter,  Box,  Star,
-  Zap
+  Package,
+  RefreshCw,
+  Search,
+  Star,
+  Trash2,
+  Truck,
+  User,
+  X,
+  Zap,
 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import Swal from "sweetalert2";
 import {
   useDeleteProductMutation,
   useGetAdminAllProductsQuery,
+  useReviewPendingProductUpdateMutation,
+  useUpdateFreeDeliveryStatusMutation,
   useUpdateProductByAdminMutation,
-  
 } from "../../../../redux/slices/adminApi/adminApi";
-
 
 // Taka format helper function
 const formatCurrency = (value) =>
   `৳${Number(value).toLocaleString("en-BD", { minimumFractionDigits: 2 })}`;
 
 export default function AdminProductsPage() {
-  
   const [error, setError] = useState(null);
   const [selected, setSelected] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
@@ -43,8 +47,9 @@ export default function AdminProductsPage() {
   } = useGetAdminAllProductsQuery();
   const [deleteProduct] = useDeleteProductMutation();
   const [updateProduct] = useUpdateProductByAdminMutation();
+  const [updateFreeDeliveryStatus] = useUpdateFreeDeliveryStatusMutation();
+  const [reviewPendingUpdate] = useReviewPendingProductUpdateMutation();
   // const [approveFlashsale] = useApproveFlashsaleMutation();
-  
 
   const dropdownRef = useRef(null);
   const [editingProduct, setEditingProduct] = useState(null);
@@ -55,8 +60,6 @@ export default function AdminProductsPage() {
   const [flashSaleProduct, setFlashSaleProduct] = useState(null);
   const [flashSalePrice, setFlashSalePrice] = useState("");
   const [showFlashSaleModal, setShowFlashSaleModal] = useState(false);
-  
-
 
   const openFlashSaleModal = (product) => {
     setFlashSaleProduct(product);
@@ -98,8 +101,8 @@ export default function AdminProductsPage() {
         id: product._id,
         data: { isHidden: !product.isHidden },
       }).unwrap();
-      refetch();  
-       
+      refetch();
+
       setOpenDropdown(null);
       Swal.fire({
         toast: true,
@@ -150,153 +153,210 @@ export default function AdminProductsPage() {
     }
   };
 
+  const handleFreeDeliveryAction = async (product, action) => {
+    try {
+      await updateFreeDeliveryStatus({ id: product._id, action }).unwrap();
+      setOpenDropdown(null);
+      Swal.fire(
+        "Updated",
+        `Free delivery ${action} action completed successfully.`,
+        "success",
+      );
+      refetch();
+    } catch (err) {
+      Swal.fire(
+        "Error",
+        err?.data?.message || "Free delivery update failed",
+        "error",
+      );
+    }
+  };
+
+  // Pending Product Update Handlers
+  const handleApprovePendingUpdate = async (id) => {
+    setOpenDropdown(null);
+    const result = await Swal.fire({
+      title: "Approve Product Update?",
+      text: "The vendor's changes will go live immediately.",
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonColor: "#10b981",
+      confirmButtonText: "Approve",
+    });
+
+    if (!result.isConfirmed) return;
+
+    try {
+      await reviewPendingUpdate({ id, action: "approve" }).unwrap();
+      Swal.fire("Approved", "Product update applied successfully.", "success");
+      refetch();
+    } catch (err) {
+      Swal.fire("Error", err?.data?.message || "Approval failed", "error");
+    }
+  };
+
+  const handleRejectPendingUpdate = async (id) => {
+    setOpenDropdown(null);
+    const { value: reason } = await Swal.fire({
+      title: "Reject Product Update",
+      input: "textarea",
+      inputLabel: "Reason for rejection (optional)",
+      inputPlaceholder: "Tell the vendor why...",
+      showCancelButton: true,
+      confirmButtonColor: "#ef4444",
+      confirmButtonText: "Reject",
+    });
+
+    if (reason === undefined) return; // user cancelled
+
+    try {
+      await reviewPendingUpdate({
+        id,
+        action: "reject",
+        rejectionReason: reason || "",
+      }).unwrap();
+      Swal.fire("Rejected", "Vendor has been notified.", "success");
+      refetch();
+    } catch (err) {
+      Swal.fire("Error", err?.data?.message || "Rejection failed", "error");
+    }
+  };
+
   //  Flash Sale Handler
-  
 
+  const submitFlashSaleRequest = async () => {
+    if (!flashSalePrice) {
+      return Swal.fire("Error", "Enter flash sale price", "error");
+    }
 
+    try {
+      await updateProduct({
+        id: flashSaleProduct._id,
+        data: {
+          status: "flashSaleRequest",
+          flashSalePrice: Number(flashSalePrice),
+        },
+      }).unwrap();
 
-const submitFlashSaleRequest = async () => {
-  if (!flashSalePrice) {
-    return Swal.fire("Error", "Enter flash sale price", "error");
-  }
+      Swal.fire("Success", "Flash sale request sent!", "success");
 
-  try {
-    await updateProduct({
-      id: flashSaleProduct._id,
-      data: {
-        status: "flashSaleRequest",
-        flashSalePrice: Number(flashSalePrice),
-      },
-    }).unwrap();
+      setShowFlashSaleModal(false);
+      setFlashSalePrice("");
+      refetch();
+    } catch (err) {
+      Swal.fire("Error", "Failed to send request", "error");
+    }
+  };
 
-    Swal.fire("Success", "Flash sale request sent!", "success");
+  const removeFlashSale = async (product) => {
+    try {
+      await updateProduct({
+        id: product._id,
+        data: {
+          status: "approved",
+          flashSalePrice: null,
+          startAt: null,
+          endAt: null,
+        },
+      }).unwrap();
 
-    setShowFlashSaleModal(false);
-    setFlashSalePrice("");
-    refetch();
-  } catch (err) {
-    Swal.fire("Error", "Failed to send request", "error");
-  }
-};
+      Swal.fire("Removed", "Flash sale removed", "success");
 
-
-
-
-const removeFlashSale = async (product) => {
-  try {
-    await updateProduct({
-      id: product._id,
-      data: {
-        status: "approved",
-        flashSalePrice: null,
-        startAt: null,
-        endAt: null,
-      },
-    }).unwrap();
-
-    Swal.fire("Removed", "Flash sale removed", "success");
-
-    refetch();
-  } catch (err) {
-    Swal.fire("Error", "Failed to remove flash sale", "error");
-  }
-};
-
+      refetch();
+    } catch (err) {
+      Swal.fire("Error", "Failed to remove flash sale", "error");
+    }
+  };
 
   // Unique vendor list (for filter dropdown)
-const vendorList = [
-  ...new Map(
-    products
-      .filter((p) => p.vendorId)
-      .map((p) => [
-        p.vendorId,
-        {
-          id: p.vendorId,
-          name: p.vendorName || p.vendorEmail || "Unknown Vendor",
-        },
-      ])
-  ).values(),
-];
+  const vendorList = [
+    ...new Map(
+      products
+        .filter((p) => p.vendorId)
+        .map((p) => [
+          p.vendorId,
+          {
+            id: p.vendorId,
+            name: p.vendorName || p.vendorEmail || "Unknown Vendor",
+          },
+        ]),
+    ).values(),
+  ];
 
   const filteredProducts = [...products]
-  .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
-  .filter((p) => {
-    const matchesSearch =
-  p.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-  p.vendorEmail?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-  p.vendorName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-  p.vendorId?.toLowerCase().includes(searchTerm.toLowerCase());
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    .filter((p) => {
+      const matchesSearch =
+        p.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        p.vendorEmail?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        p.vendorName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        p.vendorId?.toLowerCase().includes(searchTerm.toLowerCase());
 
+      const matchesStatus =
+        statusFilter === "all" ||
+        (statusFilter === "accepted" && p.approved) ||
+        (statusFilter === "pending" && !p.approved);
 
-    const matchesStatus =
-      statusFilter === "all" ||
-      (statusFilter === "accepted" && p.approved) ||
-      (statusFilter === "pending" && !p.approved);
+      const matchesVisibility =
+        visibilityFilter === "all" ||
+        (visibilityFilter === "visible" && !p.isHidden) ||
+        (visibilityFilter === "hidden" && p.isHidden);
 
-    const matchesVisibility =
-      visibilityFilter === "all" ||
-      (visibilityFilter === "visible" && !p.isHidden) ||
-      (visibilityFilter === "hidden" && p.isHidden);
+      const matchesStock =
+        stockFilter === "all" ||
+        (stockFilter === "in" && p.stock > 10) ||
+        (stockFilter === "low" && p.stock > 0 && p.stock < 10) ||
+        (stockFilter === "out" && p.stock === 0);
+      const matchesVendor =
+        vendorFilter === "all" || p.vendorId === vendorFilter;
 
-    const matchesStock =
-      stockFilter === "all" ||
-      (stockFilter === "in" && p.stock > 10) ||
-      (stockFilter === "low" && p.stock > 0 && p.stock < 10) ||
-      (stockFilter === "out" && p.stock === 0);
-    const matchesVendor =
-       vendorFilter === "all" || p.vendorId === vendorFilter;
-
-
-    return matchesSearch && matchesStatus && matchesVisibility && matchesStock &&
-  matchesVendor;
-  });
-
-
+      return (
+        matchesSearch &&
+        matchesStatus &&
+        matchesVisibility &&
+        matchesStock &&
+        matchesVendor
+      );
+    });
 
   const handleEditSubmit = async (e) => {
-  e.preventDefault();
-  try {
-    
-    const { _id, ...rest } = editingProduct;
+    e.preventDefault();
+    try {
+      const { _id, ...rest } = editingProduct;
 
-    const payload = {
-      ...rest, 
-       storeId: editingProduct.storeId, 
-       cityId:editingProduct.cityId,
-      price: parseFloat(editingProduct.price),
-      stock: parseInt(editingProduct.stock),
-      originalPrice: parseFloat(editingProduct.originalPrice || 0),
-      weight: parseFloat(editingProduct.weight || 0),
-      dimensions: {
-        width: parseFloat(editingProduct.dimensions?.width || 0),
-        height: parseFloat(editingProduct.dimensions?.height || 0),
-        depth: parseFloat(editingProduct.dimensions?.depth || 0),
-      }
-    };
+      const payload = {
+        ...rest,
+        storeId: editingProduct.storeId,
+        cityId: editingProduct.cityId,
+        price: parseFloat(editingProduct.price),
+        stock: parseInt(editingProduct.stock),
+        originalPrice: parseFloat(editingProduct.originalPrice || 0),
+        weight: parseFloat(editingProduct.weight || 0),
+        dimensions: {
+          width: parseFloat(editingProduct.dimensions?.width || 0),
+          height: parseFloat(editingProduct.dimensions?.height || 0),
+          depth: parseFloat(editingProduct.dimensions?.depth || 0),
+        },
+      };
 
+      await updateProduct({ id: _id, data: payload }).unwrap();
 
+      // ২. স্টেট আপডেট (এতে পজিশন ঠিক থাকবে)
 
-    
-    await updateProduct({ id: _id, data: payload }).unwrap();
-    
-    // ২. স্টেট আপডেট (এতে পজিশন ঠিক থাকবে)
-    
-
-    setEditingProduct(null);
-    Swal.fire("Success", "Product updated!", "success");
-    
-  } catch (err) {
-    console.error("Update Error:", err);
-    Swal.fire("Error", "Update failed!", "error");
-  }
-};
+      setEditingProduct(null);
+      Swal.fire("Success", "Product updated!", "success");
+    } catch (err) {
+      console.error("Update Error:", err);
+      Swal.fire("Error", "Update failed!", "error");
+    }
+  };
 
   return (
     <div className="py-8 px-2 md:px-4  min-h-screen">
       {/* Header */}
       <div className="max-w-7xl mx-auto mb-5 flex flex-col md:flex-row md:items-center justify-between  gap-3 md:gap-6">
         <div>
-          <h1 className= " text-2xl md:text-3xl font-bold text-gray-900 flex items-center gap-3">
+          <h1 className=" text-2xl md:text-3xl font-bold text-gray-900 flex items-center gap-3">
             <div className=" p-1 md:p-2 bg-[#FD5B1D]/10 rounded-lg">
               <Package className="text-primary " size={28} />
             </div>
@@ -324,10 +384,8 @@ const vendorList = [
             />
           </button>
         </div>
-        
       </div>
       <div className="flex flex-wrap items-center gap-2 md:gap-4 mb-5">
-        
         {/* Header with Icon */}
         <div className="flex items-center gap-2 pr-2 border-r border-gray-200 hidden md:flex">
           <Filter className="w-4 h-4 text-gray-500" />
@@ -347,7 +405,7 @@ const vendorList = [
             <option value="all">All Status</option>
             <option value="accepted">Accepted</option>
             <option value="pending">Pending</option>
-             <option value="flashsale">FlashSale</option>
+            <option value="flashsale">FlashSale</option>
           </select>
           <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none group-hover:translate-y-[-40%] transition-transform" />
         </div>
@@ -388,30 +446,26 @@ const vendorList = [
         </div>
 
         {/* Vendor Filter */}
-<div className="group relative">
-  <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 group-hover:text-purple-500 transition-colors">
-    <User className="w-4 h-4" />
-  </div>
-  <select
-    value={vendorFilter}
-    onChange={(e) => setVendorFilter(e.target.value)}
-    className="appearance-none pl-10 pr-10  py-1.5 md:py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-medium text-gray-700 focus:ring-4 focus:ring-purple-500/10 focus:border-purple-500 transition-all duration-300 cursor-pointer outline-none"
-  >
-    <option value="all">All Vendors</option>
+        <div className="group relative">
+          <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 group-hover:text-purple-500 transition-colors">
+            <User className="w-4 h-4" />
+          </div>
+          <select
+            value={vendorFilter}
+            onChange={(e) => setVendorFilter(e.target.value)}
+            className="appearance-none pl-10 pr-10  py-1.5 md:py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-medium text-gray-700 focus:ring-4 focus:ring-purple-500/10 focus:border-purple-500 transition-all duration-300 cursor-pointer outline-none"
+          >
+            <option value="all">All Vendors</option>
 
-    {vendorList.map((vendor) => (
-      <option key={vendor.id} value={vendor.id}>
-        {vendor.name}
-      </option>
-    ))}
-  </select>
-  <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none transition-transform" />
-</div>
-
-
-        
+            {vendorList.map((vendor) => (
+              <option key={vendor.id} value={vendor.id}>
+                {vendor.name}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none transition-transform" />
+        </div>
       </div>
-
 
       {/* Table Section */}
       <div className="max-w-7xl mx-auto bg-white rounded-[2rem] shadow-xl shadow-gray-200/50 border border-gray-100 overflow-visible">
@@ -492,9 +546,25 @@ const vendorList = [
                         >
                           {product.approved ? "Accepted" : "Pending"}
                         </span>
+                        {product?.freeDelivery?.isActive && (
+                          <span className="w-fit bg-emerald-50 text-emerald-700 text-[10px] font-semibold px-2.5 py-1 rounded-md uppercase flex items-center gap-1">
+                            <Truck size={12} /> Free Delivery Active
+                          </span>
+                        )}
+                        {product?.freeDelivery?.requestStatus === "pending" && (
+                          <span className="w-fit bg-blue-50 text-blue-700 text-[10px] font-semibold px-2.5 py-1 rounded-md uppercase">
+                            Request Pending:{" "}
+                            {product?.freeDelivery?.requestedStatus || "active"}
+                          </span>
+                        )}
                         {product.isHidden && (
                           <span className="w-fit bg-gray-100 text-gray-500 text-[10px] font-semibold px-2.5 py-1 rounded-md uppercase">
                             Hidden
+                          </span>
+                        )}
+                        {product?.pendingUpdate?.status === "pending" && (
+                          <span className="w-fit bg-indigo-50 text-indigo-700 text-[10px] font-semibold px-2.5 py-1 rounded-md uppercase animate-pulse">
+                            ✏️ Update Pending Review
                           </span>
                         )}
                       </div>
@@ -524,6 +594,64 @@ const vendorList = [
                               <CheckCircle size={16} /> Accept Product
                             </button>
                           )}
+                          {product?.freeDelivery?.requestStatus ===
+                            "pending" && (
+                            <>
+                              <button
+                                onClick={() =>
+                                  handleFreeDeliveryAction(product, "approve")
+                                }
+                                className="w-full px-4 py-2.5 text-left text-sm font-medium text-emerald-600 hover:bg-emerald-50 flex items-center gap-3"
+                              >
+                                <Truck size={16} /> Approve Free Delivery
+                                Request
+                              </button>
+                              <button
+                                onClick={() =>
+                                  handleFreeDeliveryAction(product, "reject")
+                                }
+                                className="w-full px-4 py-2.5 text-left text-sm font-medium text-rose-600 hover:bg-rose-50 flex items-center gap-3"
+                              >
+                                <X size={16} /> Reject Free Delivery Request
+                              </button>
+                            </>
+                          )}
+                          {product?.pendingUpdate?.status === "pending" && (
+                            <>
+                              <button
+                                onClick={() =>
+                                  handleApprovePendingUpdate(product._id)
+                                }
+                                className="w-full px-4 py-2.5 text-left text-sm font-medium text-emerald-600 hover:bg-emerald-50 flex items-center gap-3"
+                              >
+                                <CheckCircle size={16} /> Approve Product Update
+                              </button>
+                              <button
+                                onClick={() =>
+                                  handleRejectPendingUpdate(product._id)
+                                }
+                                className="w-full px-4 py-2.5 text-left text-sm font-medium text-rose-600 hover:bg-rose-50 flex items-center gap-3"
+                              >
+                                <X size={16} /> Reject Product Update
+                              </button>
+                            </>
+                          )}
+                          <button
+                            onClick={() =>
+                              handleFreeDeliveryAction(
+                                product,
+                                product?.freeDelivery?.isActive
+                                  ? "deactivate"
+                                  : "activate",
+                              )
+                            }
+                            className="w-full px-4 py-2.5 text-left text-sm font-medium text-emerald-700 hover:bg-emerald-50 flex items-center gap-3"
+                          >
+                            <Truck size={16} />
+                            {product?.freeDelivery?.isActive
+                              ? "Deactivate Free Delivery"
+                              : "Activate Free Delivery"}
+                          </button>
                           <button
                             onClick={() => handleToggleVisibility(product)}
                             className="w-full px-4 py-2.5 text-left text-sm font-medium text-blue-600 hover:bg-blue-50 flex items-center gap-3"
@@ -548,45 +676,45 @@ const vendorList = [
                             <Info size={16} /> View Details
                           </button>
 
-                    <button 
-                onClick={(e) => {
-    e.stopPropagation();
-    console.log("Edit button clicked:", product);
-    setEditingProduct(product);
-    setOpenDropdown(null);
-  }}
-                className="w-full px-4 py-2.5 text-left text-sm font-medium text-amber-600 hover:bg-amber-50 flex items-center gap-3"
->
-           <Edit size={16} /> Edit Product
-           </button>  
-
-           {/* flashsale button */}
-       {product.status === "approved" && (
-          <button
-            onClick={() => openFlashSaleModal(product)}
-            className="w-full px-4 py-2.5 text-left text-sm font-medium text-purple-600 hover:bg-purple-50 flex items-center gap-3"
-           >
-            <Zap size={16} />  Move To Flash Sale
-           </button>
-       )}
-
-            {product.status === "flashSaleRequest" && (
-           <button
-            onClick={() => removeFlashSale(product)}
-            className="w-full px-4 py-2.5 text-left text-sm font-medium text-purple-600 hover:bg-purple-50 flex items-center gap-3"
-           >
-          <X size={17} /> Remove FlashSale Request
-            </button>
-             )}
-  
-          <hr className="my-1 border-gray-50" />
-             <button
-                 onClick={() => handleDelete(product._id)}
-                 className="w-full px-4 py-2.5 text-left text-sm font-medium text-red-600 hover:bg-red-50 flex items-center gap-3"
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              console.log("Edit button clicked:", product);
+                              setEditingProduct(product);
+                              setOpenDropdown(null);
+                            }}
+                            className="w-full px-4 py-2.5 text-left text-sm font-medium text-amber-600 hover:bg-amber-50 flex items-center gap-3"
                           >
-                  <Trash2 size={16} /> Delete Product
-                  </button>
-              </div>
+                            <Edit size={16} /> Edit Product
+                          </button>
+
+                          {/* flashsale button */}
+                          {product.status === "approved" && (
+                            <button
+                              onClick={() => openFlashSaleModal(product)}
+                              className="w-full px-4 py-2.5 text-left text-sm font-medium text-purple-600 hover:bg-purple-50 flex items-center gap-3"
+                            >
+                              <Zap size={16} /> Move To Flash Sale
+                            </button>
+                          )}
+
+                          {product.status === "flashSaleRequest" && (
+                            <button
+                              onClick={() => removeFlashSale(product)}
+                              className="w-full px-4 py-2.5 text-left text-sm font-medium text-purple-600 hover:bg-purple-50 flex items-center gap-3"
+                            >
+                              <X size={17} /> Remove FlashSale Request
+                            </button>
+                          )}
+
+                          <hr className="my-1 border-gray-50" />
+                          <button
+                            onClick={() => handleDelete(product._id)}
+                            className="w-full px-4 py-2.5 text-left text-sm font-medium text-red-600 hover:bg-red-50 flex items-center gap-3"
+                          >
+                            <Trash2 size={16} /> Delete Product
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -1012,336 +1140,464 @@ const vendorList = [
         </>
       )}
 
-
       {/* Edit Modal */}
 
-{editingProduct && (
-  <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm overflow-y-auto">
-    <div className="bg-white w-full max-w-3xl my-8 rounded-3xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
-      {/* Header */}
-      <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-        <div>
-          <h3 className="text-xl font-bold text-gray-800">Edit Product</h3>
-          <p className="text-xs text-gray-500">Update product details and specifications</p>
-        </div>
-        <button onClick={() => setEditingProduct(null)} className="p-2 hover:bg-white hover:shadow-md rounded-full transition-all text-gray-400 hover:text-red-500">
-          <X size={20}/>
-        </button>
-      </div>
-      
-      <form onSubmit={handleEditSubmit} className="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
-        
-        {/* Basic Information */}
-        <div className="space-y-4">
-          <h4 className="text-sm font-bold text-primary border-l-4 border-primary pl-2 uppercase tracking-wider">Basic Information</h4>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Product Name</label>
-              <input 
-                type="text" 
-                className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none transition-all"
-                value={editingProduct.name || ""}
-                onChange={(e) => setEditingProduct({...editingProduct, name: e.target.value})}
-                required
-              />
+      {editingProduct && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm overflow-y-auto">
+          <div className="bg-white w-full max-w-3xl my-8 rounded-3xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
+            {/* Header */}
+            <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
+              <div>
+                <h3 className="text-xl font-bold text-gray-800">
+                  Edit Product
+                </h3>
+                <p className="text-xs text-gray-500">
+                  Update product details and specifications
+                </p>
+              </div>
+              <button
+                onClick={() => setEditingProduct(null)}
+                className="p-2 hover:bg-white hover:shadow-md rounded-full transition-all text-gray-400 hover:text-red-500"
+              >
+                <X size={20} />
+              </button>
             </div>
-            <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Category</label>
-              <input 
-                type="text" 
-                className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-                value={editingProduct.category || ""}
-                onChange={(e) => setEditingProduct({...editingProduct, category: e.target.value})}
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Brand</label>
-              <input 
-                type="text" 
-                className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-                value={editingProduct.brand || ""}
-                onChange={(e) => setEditingProduct({...editingProduct, brand: e.target.value})}
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">SKU</label>
-              <input 
-                type="text" 
-                className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-                value={editingProduct.sku || ""}
-                onChange={(e) => setEditingProduct({...editingProduct, sku: e.target.value})}
-              />
-            </div>
+
+            <form
+              onSubmit={handleEditSubmit}
+              className="p-6 space-y-6 max-h-[70vh] overflow-y-auto"
+            >
+              {/* Basic Information */}
+              <div className="space-y-4">
+                <h4 className="text-sm font-bold text-primary border-l-4 border-primary pl-2 uppercase tracking-wider">
+                  Basic Information
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      Product Name
+                    </label>
+                    <input
+                      type="text"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none transition-all"
+                      value={editingProduct.name || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          name: e.target.value,
+                        })
+                      }
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      Category
+                    </label>
+                    <input
+                      type="text"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
+                      value={editingProduct.category || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          category: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      Brand
+                    </label>
+                    <input
+                      type="text"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
+                      value={editingProduct.brand || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          brand: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      SKU
+                    </label>
+                    <input
+                      type="text"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
+                      value={editingProduct.sku || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          sku: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Pricing & Stock */}
+              <div className="space-y-4">
+                <h4 className="text-sm font-bold text-primary border-l-4 border-primary pl-2 uppercase tracking-wider">
+                  Pricing & Inventory
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      Price (৳)
+                    </label>
+                    <input
+                      type="number"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none font-semibold text-primary"
+                      value={editingProduct.price || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          price: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      Original Price (৳)
+                    </label>
+                    <input
+                      type="number"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
+                      value={editingProduct.originalPrice || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          originalPrice: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      Stock Amount
+                    </label>
+                    <input
+                      type="number"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
+                      value={editingProduct.stock || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          stock: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Specifications */}
+              <div className="space-y-4">
+                <h4 className="text-sm font-bold text-primary border-l-4 border-primary pl-2 uppercase tracking-wider">
+                  Specifications & Dimensions
+                </h4>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      Color
+                    </label>
+                    <input
+                      type="text"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
+                      value={editingProduct.color || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          color: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      Size
+                    </label>
+                    <input
+                      type="text"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
+                      value={editingProduct.size || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          size: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      Weight (kg)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
+                      value={editingProduct.weight || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          weight: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      Model
+                    </label>
+                    <input
+                      type="text"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
+                      value={editingProduct.model || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          model: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+
+                {/* Nested Dimensions */}
+                <div className="grid grid-cols-3 gap-4 p-4 bg-gray-50 rounded-2xl border border-dashed border-gray-200">
+                  <div>
+                    <label className="text-[10px] font-bold text-gray-400 uppercase">
+                      Width
+                    </label>
+                    <input
+                      type="number"
+                      placeholder="W"
+                      className="w-full mt-1 p-2 bg-white border border-gray-200 rounded-lg outline-none"
+                      value={editingProduct.dimensions?.width || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          dimensions: {
+                            ...editingProduct.dimensions,
+                            width: e.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-gray-400 uppercase">
+                      Height
+                    </label>
+                    <input
+                      type="number"
+                      placeholder="H"
+                      className="w-full mt-1 p-2 bg-white border border-gray-200 rounded-lg outline-none"
+                      value={editingProduct.dimensions?.height || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          dimensions: {
+                            ...editingProduct.dimensions,
+                            height: e.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-gray-400 uppercase">
+                      Depth
+                    </label>
+                    <input
+                      type="number"
+                      placeholder="D"
+                      className="w-full mt-1 p-2 bg-white border border-gray-200 rounded-lg outline-none"
+                      value={editingProduct.dimensions?.depth || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          dimensions: {
+                            ...editingProduct.dimensions,
+                            depth: e.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Seller Data */}
+              <div className="space-y-4">
+                <h4 className="text-sm font-bold text-primary border-l-4 border-primary pl-2 uppercase tracking-wider">
+                  Seller Data
+                </h4>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Store ID */}
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      Store ID
+                    </label>
+
+                    <input
+                      type="text"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
+                      value={editingProduct.storeId || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          storeId: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  {/* City Id */}
+
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      City Id
+                    </label>
+
+                    <input
+                      type="text"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
+                      value={editingProduct.cityId || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          cityId: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Policies & Descriptions */}
+              <div className="space-y-4">
+                <h4 className="text-sm font-bold text-primary border-l-4 border-primary pl-2 uppercase tracking-wider">
+                  Policies & Descriptions
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      Return Policy
+                    </label>
+                    <textarea
+                      rows="2"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
+                      value={editingProduct.returnPolicy || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          returnPolicy: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                      Warranty Policy
+                    </label>
+                    <textarea
+                      rows="2"
+                      className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
+                      value={editingProduct.warntyPolicy || ""}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          warntyPolicy: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
+                    Product Description
+                  </label>
+                  <textarea
+                    rows="4"
+                    className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
+                    value={editingProduct.description || ""}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        description: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex gap-3 pt-6 sticky bottom-0 bg-white pb-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingProduct(null)}
+                  className="flex-1 py-3.5 border border-gray-200 text-gray-600 rounded-2xl font-bold hover:bg-gray-50 transition-all active:scale-95"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-3.5 bg-gray-900 text-white rounded-2xl font-bold hover:bg-black shadow-xl shadow-gray-200 transition-all active:scale-95"
+                >
+                  Save Product Changes
+                </button>
+              </div>
+            </form>
           </div>
         </div>
+      )}
 
-        {/* Pricing & Stock */}
-        <div className="space-y-4">
-          <h4 className="text-sm font-bold text-primary border-l-4 border-primary pl-2 uppercase tracking-wider">Pricing & Inventory</h4>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Price (৳)</label>
-              <input 
-                type="number" 
-                className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none font-semibold text-primary"
-                value={editingProduct.price || ""}
-                onChange={(e) => setEditingProduct({...editingProduct, price: e.target.value})}
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Original Price (৳)</label>
-              <input 
-                type="number" 
-                className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-                value={editingProduct.originalPrice || ""}
-                onChange={(e) => setEditingProduct({...editingProduct, originalPrice: e.target.value})}
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Stock Amount</label>
-              <input 
-                type="number" 
-                className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-                value={editingProduct.stock || ""}
-                onChange={(e) => setEditingProduct({...editingProduct, stock: e.target.value})}
-              />
-            </div>
-          </div>
-        </div>
+      {/* Show flashale */}
 
-        {/* Specifications */}
-        <div className="space-y-4">
-          <h4 className="text-sm font-bold text-primary border-l-4 border-primary pl-2 uppercase tracking-wider">Specifications & Dimensions</h4>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Color</label>
-              <input 
-                type="text" 
-                className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-                value={editingProduct.color || ""}
-                onChange={(e) => setEditingProduct({...editingProduct, color: e.target.value})}
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Size</label>
-              <input 
-                type="text" 
-                className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-                value={editingProduct.size || ""}
-                onChange={(e) => setEditingProduct({...editingProduct, size: e.target.value})}
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Weight (kg)</label>
-              <input 
-                type="number" step="0.01"
-                className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-                value={editingProduct.weight || ""}
-                onChange={(e) => setEditingProduct({...editingProduct, weight: e.target.value})}
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Model</label>
-              <input 
-                type="text" 
-                className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-                value={editingProduct.model || ""}
-                onChange={(e) => setEditingProduct({...editingProduct, model: e.target.value})}
-              />
-            </div>
-          </div>
+      {showFlashSaleModal && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50">
+          <div className="bg-white p-6 rounded-2xl w-[400px]">
+            <h3 className="text-lg font-bold flex items-center-safe gap-1 mb-4">
+              {" "}
+              <Star size={17} className="text-primary font-bold" /> Set Flash
+              Sale Price
+            </h3>
 
-          {/* Nested Dimensions */}
-          <div className="grid grid-cols-3 gap-4 p-4 bg-gray-50 rounded-2xl border border-dashed border-gray-200">
-            <div>
-              <label className="text-[10px] font-bold text-gray-400 uppercase">Width</label>
-              <input 
-                type="number" 
-                placeholder="W"
-                className="w-full mt-1 p-2 bg-white border border-gray-200 rounded-lg outline-none"
-                value={editingProduct.dimensions?.width || ""}
-                onChange={(e) => setEditingProduct({
-                  ...editingProduct, 
-                  dimensions: { ...editingProduct.dimensions, width: e.target.value }
-                })}
-              />
-            </div>
-            <div>
-              <label className="text-[10px] font-bold text-gray-400 uppercase">Height</label>
-              <input 
-                type="number" 
-                placeholder="H"
-                className="w-full mt-1 p-2 bg-white border border-gray-200 rounded-lg outline-none"
-                value={editingProduct.dimensions?.height || ""}
-                onChange={(e) => setEditingProduct({
-                  ...editingProduct, 
-                  dimensions: { ...editingProduct.dimensions, height: e.target.value }
-                })}
-              />
-            </div>
-            <div>
-              <label className="text-[10px] font-bold text-gray-400 uppercase">Depth</label>
-              <input 
-                type="number" 
-                placeholder="D"
-                className="w-full mt-1 p-2 bg-white border border-gray-200 rounded-lg outline-none"
-                value={editingProduct.dimensions?.depth || ""}
-                onChange={(e) => setEditingProduct({
-                  ...editingProduct, 
-                  dimensions: { ...editingProduct.dimensions, depth: e.target.value }
-                })}
-              />
-            </div>
-          </div>
-        </div>
-
-{/* Seller Data */}
-<div className="space-y-4">
-  <h4 className="text-sm font-bold text-primary border-l-4 border-primary pl-2 uppercase tracking-wider">
-    Seller Data
-  </h4>
-
-  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-
-    {/* Store ID */}
-    <div>
-      <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
-        Store ID
-      </label>
-
-      <input
-        type="text"
-        className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-        value={editingProduct.storeId || ""}
-        onChange={(e) =>
-          setEditingProduct({
-            ...editingProduct,
-            storeId: e.target.value,
-          })
-        }
-      />
-    </div>
-    {/* City Id */}
-  
-    <div>
-      <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">
-        City Id
-      </label>
-
-      <input
-        type="text"
-        className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-        value={editingProduct.cityId || ""}
-        onChange={(e) =>
-          setEditingProduct({
-            ...editingProduct,
-            cityId: e.target.value,
-          })
-        }
-      />
-    </div>
-
-
-  </div>
-</div>
-
-        {/* Policies & Descriptions */}
-        <div className="space-y-4">
-          <h4 className="text-sm font-bold text-primary border-l-4 border-primary pl-2 uppercase tracking-wider">Policies & Descriptions</h4>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Return Policy</label>
-              <textarea 
-                rows="2"
-                className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-                value={editingProduct.returnPolicy || ""}
-                onChange={(e) => setEditingProduct({...editingProduct, returnPolicy: e.target.value})}
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Warranty Policy</label>
-              <textarea 
-                rows="2"
-                className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-                value={editingProduct.warntyPolicy || ""}
-                onChange={(e) => setEditingProduct({...editingProduct, warntyPolicy: e.target.value})}
-              />
-            </div>
-          </div>
-          <div>
-            <label className="text-[11px] font-bold text-gray-500 uppercase ml-1">Product Description</label>
-            <textarea 
-              rows="4"
-              className="w-full mt-1 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-              value={editingProduct.description || ""}
-              onChange={(e) => setEditingProduct({...editingProduct, description: e.target.value})}
+            <input
+              type="number"
+              placeholder="Enter flash sale price"
+              className="w-full border px-4 py-2  rounded-full mb-4"
+              value={flashSalePrice}
+              onChange={(e) => setFlashSalePrice(e.target.value)}
             />
+
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setShowFlashSaleModal(false)}
+                className="px-4 py-2 bg-gray-200 rounded-full"
+              >
+                Cancel
+              </button>
+
+              <button
+                onClick={submitFlashSaleRequest}
+                className="px-4 py-2 bg-primary text-white rounded-full"
+              >
+                Send Request
+              </button>
+            </div>
           </div>
         </div>
-
-        
-
-        {/* Action Buttons */}
-        <div className="flex gap-3 pt-6 sticky bottom-0 bg-white pb-2">
-          <button 
-            type="button" 
-            onClick={() => setEditingProduct(null)}
-            className="flex-1 py-3.5 border border-gray-200 text-gray-600 rounded-2xl font-bold hover:bg-gray-50 transition-all active:scale-95"
-          >
-            Cancel
-          </button>
-          <button 
-            type="submit"
-            className="flex-1 py-3.5 bg-gray-900 text-white rounded-2xl font-bold hover:bg-black shadow-xl shadow-gray-200 transition-all active:scale-95"
-          >
-            Save Product Changes
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-)}
-
-
-
-{/* Show flashale */}
-
-
-
-{showFlashSaleModal && (
-  <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50">
-    <div className="bg-white p-6 rounded-2xl w-[400px]">
-      <h3 className="text-lg font-bold flex items-center-safe gap-1 mb-4"> <Star size={17} className="text-primary font-bold"/> Set Flash Sale Price</h3>
-
-      <input
-        type="number"
-        placeholder="Enter flash sale price"
-        className="w-full border px-4 py-2  rounded-full mb-4"
-        value={flashSalePrice}
-        onChange={(e) => setFlashSalePrice(e.target.value)}
-      />
-
-      <div className="flex gap-2 justify-end">
-        <button
-          onClick={() => setShowFlashSaleModal(false)}
-          className="px-4 py-2 bg-gray-200 rounded-full"
-        >
-          Cancel
-        </button>
-
-        <button
-          onClick={submitFlashSaleRequest}
-          className="px-4 py-2 bg-primary text-white rounded-full"
-        >
-          Send Request
-        </button>
-      </div>
-    </div>
-  </div>
-)}
-
-
-
+      )}
     </div>
   );
 }

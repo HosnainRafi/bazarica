@@ -1,7 +1,12 @@
 "use client";
 
+import axios from "axios";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
+  AlertTriangle,
   ShoppingCart,
+  Store,
   Users,
   Package,
   DollarSign,
@@ -14,19 +19,59 @@ import {
   XCircle
 } from "lucide-react";
 
-import { useDashboardMatrixQuery } from "../../../redux/slices/adminApi/adminApi";
+import {
+  useDashboardMatrixQuery,
+  useGetUserReportsQuery,
+} from "../../../redux/slices/adminApi/adminApi";
 import withAuth from "../../hoc/withRole";
 
 const AdminDashboard = () => {
+  const [userCounts, setUserCounts] = useState({
+    customers: 0,
+    sellers: 0,
+    admins: 0,
+  });
   const {
     data,
     isLoading,
     isError
   } = useDashboardMatrixQuery();
+  const { data: reportData } = useGetUserReportsQuery();
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchUserCounts = async () => {
+      try {
+        const response = await axios.get("/api/auth/register");
+        const users = Array.isArray(response.data) ? response.data : [];
+
+        if (!isMounted) {
+          return;
+        }
+
+        setUserCounts({
+          customers: users.filter((user) => user.role === "user").length,
+          sellers: users.filter((user) => user.role === "seller").length,
+          admins: users.filter((user) => user.role === "admin").length,
+        });
+      } catch {
+        if (isMounted) {
+          setUserCounts({ customers: 0, sellers: 0, admins: 0 });
+        }
+      }
+    };
+
+    fetchUserCounts();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   if (isLoading || !data) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-br from-orange-50 to-white">
+      <div className="flex flex-col items-center justify-center min-h-screen bg-linear-to-br from-orange-50 to-white">
         <div className="w-16 h-16 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mb-4"></div>
         <p className="text-xl font-semibold text-gray-700">Loading dashboard...</p>
       </div>
@@ -40,6 +85,37 @@ const AdminDashboard = () => {
       </div>
     );
   }
+
+  const reports = reportData?.reports || [];
+  const openReportsCount = reports.filter(
+    (report) => report.status !== "resolved",
+  ).length;
+  const quickLinks = [
+    {
+      href: "/adminDashboard/users",
+      title: "Customer Profiles",
+      description: "Open customer and seller records, update profiles, and manage roles.",
+      icon: Users,
+    },
+    {
+      href: "/adminDashboard/products",
+      title: "Product Updates",
+      description: "Review catalogue changes, approvals, and vendor product updates.",
+      icon: Package,
+    },
+    {
+      href: "/adminDashboard/orders",
+      title: "Order Control",
+      description: "Check Bazarica approvals, vendor approvals, and delivery progress.",
+      icon: ShoppingCart,
+    },
+    {
+      href: "/adminDashboard/userReports",
+      title: "Return & Exchange",
+      description: "Track open customer cases and move pending requests to resolution.",
+      icon: AlertTriangle,
+    },
+  ];
 
   const statsCards = [
     {
@@ -99,7 +175,7 @@ const AdminDashboard = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-orange-50 via-white to-orange-50 p-6">
+    <div className="min-h-screen bg-linear-to-br from-orange-50 via-white to-orange-50 p-6">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between">
@@ -123,7 +199,7 @@ const AdminDashboard = () => {
             return (
               <div key={i} className="bg-white rounded-2xl shadow-lg border border-gray-100 p-6 hover:shadow-xl transition-shadow">
                 <div className="flex items-center justify-between mb-4">
-                  <div className={`w-12 h-12 rounded-xl bg-gradient-to-br ${stat.color} flex items-center justify-center shadow-lg`}>
+                  <div className={`w-12 h-12 rounded-xl bg-linear-to-br ${stat.color} flex items-center justify-center shadow-lg`}>
                     <Icon className="w-6 h-6 text-white" />
                   </div>
                   <div className={`flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-full ${stat.isPositive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
@@ -166,7 +242,7 @@ const AdminDashboard = () => {
               countColor: "text-blue-900"
             }
           ].map((item, i) => (
-            <div key={i} className={`bg-gradient-to-br ${item.bgFrom} to-white rounded-2xl shadow-lg border p-6`}>
+            <div key={i} className={`bg-linear-to-br ${item.bgFrom} to-white rounded-2xl shadow-lg border p-6`}>
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <p className={`text-sm ${item.textColor} font-medium mb-1`}>{item.label}</p>
@@ -178,11 +254,89 @@ const AdminDashboard = () => {
           ))}
         </div>
 
+        <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-6">
+          <div className="bg-white rounded-2xl shadow-lg border border-gray-100 p-6">
+            <div className="flex items-center justify-between mb-5">
+              <div>
+                <h2 className="text-xl font-bold text-gray-900">All Data Overview</h2>
+                <p className="text-sm text-gray-600 mt-1">
+                  Jump directly into the admin areas used for profile updates, customer data, and product review.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {quickLinks.map((item) => {
+                const Icon = item.icon;
+
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className="rounded-2xl border border-gray-100 p-5 hover:border-orange-300 hover:shadow-md transition-all"
+                  >
+                    <div className="w-11 h-11 rounded-xl bg-orange-100 flex items-center justify-center mb-4">
+                      <Icon className="w-5 h-5 text-orange-600" />
+                    </div>
+                    <p className="text-base font-semibold text-gray-900">{item.title}</p>
+                    <p className="text-sm text-gray-600 mt-2">{item.description}</p>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl shadow-lg border border-gray-100 p-6">
+            <h2 className="text-xl font-bold text-gray-900">Operational Snapshot</h2>
+            <div className="space-y-4 mt-5">
+              <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm text-blue-800 font-medium">Customers</p>
+                    <p className="text-3xl font-bold text-blue-900 mt-1">{userCounts.customers}</p>
+                  </div>
+                  <Users className="w-8 h-8 text-blue-700" />
+                </div>
+              </div>
+              <div className="rounded-2xl border border-orange-200 bg-orange-50 p-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm text-orange-800 font-medium">Sellers</p>
+                    <p className="text-3xl font-bold text-orange-900 mt-1">{userCounts.sellers}</p>
+                  </div>
+                  <Store className="w-8 h-8 text-orange-700" />
+                </div>
+              </div>
+              <div className="rounded-2xl border border-purple-200 bg-purple-50 p-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm text-purple-800 font-medium">Admins</p>
+                    <p className="text-3xl font-bold text-purple-900 mt-1">{userCounts.admins}</p>
+                  </div>
+                  <AlertTriangle className="w-8 h-8 text-purple-700" />
+                </div>
+              </div>
+              <div className="rounded-2xl border border-yellow-200 bg-yellow-50 p-4">
+                <p className="text-sm text-yellow-800 font-medium">Pending Orders</p>
+                <p className="text-3xl font-bold text-yellow-900 mt-1">{data.pendingOrders}</p>
+              </div>
+              <div className="rounded-2xl border border-green-200 bg-green-50 p-4">
+                <p className="text-sm text-green-800 font-medium">Completed Orders</p>
+                <p className="text-3xl font-bold text-green-900 mt-1">{data.completedOrders}</p>
+              </div>
+              <div className="rounded-2xl border border-red-200 bg-red-50 p-4">
+                <p className="text-sm text-red-800 font-medium">Open Return & Exchange</p>
+                <p className="text-3xl font-bold text-red-900 mt-1">{openReportsCount}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
         {/* Recent Orders & Activities */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Recent Orders */}
           <div className="bg-white rounded-2xl shadow-lg border border-gray-100 overflow-hidden">
-            <div className="bg-gradient-to-r from-orange-500 to-orange-600 px-6 py-4 flex items-center justify-between">
+            <div className="bg-linear-to-r from-orange-500 to-orange-600 px-6 py-4 flex items-center justify-between">
               <h2 className="text-lg font-bold text-white flex items-center gap-2">
                 <ShoppingCart className="w-5 h-5" />
                 Recent Orders
@@ -197,7 +351,7 @@ const AdminDashboard = () => {
                   <div key={order._id} className="p-4 hover:bg-orange-50 transition-colors">
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white font-bold text-sm">
+                        <div className="w-10 h-10 rounded-full bg-linear-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white font-bold text-sm">
                           {order.customer?.name?.charAt(0).toUpperCase() || "?"}
                         </div>
                         <div>
@@ -227,7 +381,7 @@ const AdminDashboard = () => {
 
           {/* Recent Activities */}
           <div className="bg-white rounded-2xl shadow-lg border border-gray-100 overflow-hidden">
-            <div className="bg-gradient-to-r from-orange-500 to-orange-600 px-6 py-4 flex items-center justify-between">
+            <div className="bg-linear-to-r from-orange-500 to-orange-600 px-6 py-4 flex items-center justify-between">
               <h2 className="text-lg font-bold text-white flex items-center gap-2">
                 <Activity className="w-5 h-5" />
                 Recent Activities

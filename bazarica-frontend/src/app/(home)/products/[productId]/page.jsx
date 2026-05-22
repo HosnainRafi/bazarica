@@ -6,15 +6,18 @@ import { useEffect, useRef, useState } from "react";
 import AddToCart from "../components/AddToCart";
 import ReviewAndRatingSection from "../components/ReviewAndRatingSection";
 
+import { useProductCompare } from "@/Components/Common/ProductCompareContext";
 import { motion } from "framer-motion";
 import {
   Heart,
   Info,
   MessageCircleQuestionMark,
+  Scale,
   ShieldCheck,
   SlidersHorizontal,
   Star,
   Store,
+  Truck,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { FaBangladeshiTakaSign } from "react-icons/fa6";
@@ -47,6 +50,7 @@ export default function SingleProductPage() {
   const { productId } = useParams();
   const router = useRouter();
   const { data: session } = useSession();
+  const { addItem, isCompared } = useProductCompare();
 
   const [product, setProduct] = useState(null);
   const [mainImage, setMainImage] = useState("");
@@ -308,6 +312,7 @@ export default function SingleProductPage() {
     favData?.favorites?.map((f) => f.productId.toString()) || [],
   );
   const isFavorite = favoriteIds.has(productId);
+  const compared = isCompared(productId);
 
   // favorite mutation
 
@@ -334,6 +339,27 @@ export default function SingleProductPage() {
       console.error("Failed to toggle favorite:", err);
       showErrorToast("Something went wrong!");
     }
+  };
+
+  const handleCompareProduct = () => {
+    const result = addItem(product);
+
+    if (result.ok) {
+      showSuccessToast("Added to compare");
+      return;
+    }
+
+    if (result.reason === "exists") {
+      showErrorToast("This product is already in compare");
+      return;
+    }
+
+    if (result.reason === "limit") {
+      showErrorToast("You can compare up to 4 products at once");
+      return;
+    }
+
+    showErrorToast("Unable to add this product to compare");
   };
 
   // Image Zoom Effect
@@ -595,6 +621,12 @@ export default function SingleProductPage() {
                 )}
               </div>
 
+              {product?.freeDelivery?.isActive && (
+                <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-bold text-emerald-700">
+                  <Truck size={16} /> Free Delivery Available
+                </div>
+              )}
+
               <hr className="pb-2" />
 
               {/* Color Selector */}
@@ -663,7 +695,7 @@ export default function SingleProductPage() {
                         <button
                           key={idx}
                           onClick={() => setSelectedSize(s)}
-                          className={`px-4 py-1 border border shadow-sm font-semibold text-gray-700 rounded-md transition ${
+                          className={`px-4 py-1 border shadow-sm font-semibold text-gray-700 rounded-md transition ${
                             selectedSize === s
                               ? "bg-primary text-white border shadow-sm"
                               : "bg-white hover:bg-gray-50"
@@ -767,6 +799,20 @@ export default function SingleProductPage() {
                   </svg>
                 </button>
               )}
+
+              {session?.user?.role !== "seller" && (
+                <button
+                  onClick={handleCompareProduct}
+                  className={`h-10 px-4 flex items-center justify-center gap-2 rounded-full border font-semibold transition-all duration-500 ease-in-out hover:-translate-y-1 hover:shadow-lg ${
+                    compared
+                      ? "border-slate-900 bg-slate-900 text-white"
+                      : "border-slate-300 bg-white text-slate-700 hover:border-slate-900"
+                  }`}
+                >
+                  <Scale className="h-4 w-4" />
+                  {compared ? "Compared" : "Compare"}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -795,7 +841,7 @@ export default function SingleProductPage() {
                     {isActive && (
                       <motion.span
                         layoutId="activeTabUnderline"
-                        className="absolute left-0 right-0 -bottom-[1px] h-[2px] bg-primary rounded-full"
+                        className="absolute left-0 right-0 -bottom-px h-0.5 bg-primary rounded-full"
                         transition={{
                           type: "spring",
                           stiffness: 500,
@@ -813,11 +859,7 @@ export default function SingleProductPage() {
           <div className="">
             {/* Specification */}
 
-            <section
-              ref={specsRef}
-              id="specs"
-              className="pt-6 scroll-mt-[80px]"
-            >
+            <section ref={specsRef} id="specs" className="pt-6 scroll-mt-20">
               <motion.h2
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -869,7 +911,7 @@ export default function SingleProductPage() {
             <section
               ref={reviewsRef}
               id="reviews"
-              className=" mt-4 md:mt-6 scroll-mt-[80px]"
+              className=" mt-4 md:mt-6 scroll-mt-20"
             >
               <motion.h2
                 initial={{ opacity: 0, y: 10 }}
@@ -884,7 +926,7 @@ export default function SingleProductPage() {
                 {/* Left: Review Section (takes 2 columns on desktop) */}
 
                 <div className="">
-                  <ReviewAndRatingSection productId={productId} />
+                  <ReviewAndRatingSection entityId={productId} />
                 </div>
 
                 {/* Right: Assurance Card */}
@@ -909,11 +951,11 @@ export default function SingleProductPage() {
             </section>
 
             {/* Ask Question Section */}
-            <section className="mt-6 scroll-mt-[80px]">
+            <section className="mt-6 scroll-mt-20">
               <motion.h2
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="text-xl md:text-2xl font-bold flex items-center flex gap-2 mb-4"
+                className="text-xl md:text-2xl font-bold flex items-center gap-2 mb-4"
               >
                 <MessageCircleQuestionMark size={20} className="text-primary" />{" "}
                 Ask a Question
@@ -963,7 +1005,7 @@ export default function SingleProductPage() {
     w-10 h-10 md:w-12 md:h-12 
     flex items-center justify-center 
     rounded-full 
-    bg-gradient-to-br from-red-400 to-red-500
+    bg-linear-to-br from-red-400 to-red-500
     shadow-lg shadow-pink-300/30
     transition-all duration-300 
     transform  active:scale-95
@@ -977,6 +1019,20 @@ export default function SingleProductPage() {
       ${isFavorite ? "fill-white stroke-white " : "fill-none stroke-white"}
     `}
                 />
+              </button>
+
+              <button
+                onClick={handleCompareProduct}
+                className={`
+    w-10 h-10 md:w-12 md:h-12 
+    flex items-center justify-center 
+    rounded-full border shadow-sm
+    transition-all duration-300 
+    transform active:scale-95
+    ${compared ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700"}
+  `}
+              >
+                <Scale className="h-5 w-5" />
               </button>
 
               {/* Add to Cart */}

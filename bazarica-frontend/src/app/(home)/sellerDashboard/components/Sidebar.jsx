@@ -1,30 +1,36 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import axios from "axios";
+import { AnimatePresence, motion } from "framer-motion";
+import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useSession } from "next-auth/react";
-import { motion, AnimatePresence } from "framer-motion";
-import axios from "axios";
+import { useEffect, useState } from "react";
 
 import {
-  Menu,
-  X,
-  LayoutDashboard,
-  Package,
-  ShoppingCart,
-  Settings,
-  Plus,
-  ChevronRight,
-  User,
-  HelpCircle,
+  Bell,
+  Boxes,
   Calculator,
+  ChevronRight,
   Coins,
+  FileText,
+  HelpCircle,
+  LayoutDashboard,
+  Menu,
+  Package,
+  Plus,
+  RefreshCcw,
+  Settings,
+  ShoppingCart,
+  User,
+  X,
 } from "lucide-react";
 
-import { useSellerDashboardQuery } from "../../../../../redux/slices/sellerApi/sellerApi";
-import { useGetVendorOrdersQuery } from "../../../../../redux/slices/orderApi/orderApi";
 import Image from "next/image";
+import { useGetVendorNotificationsQuery } from "../../../../../redux/slices/notificationApi/notificationApi";
+import { useGetVendorOrdersQuery } from "../../../../../redux/slices/orderApi/orderApi";
+import { useGetReportsQuery } from "../../../../../redux/slices/reportApi/reportApi";
+import { useSellerDashboardQuery } from "../../../../../redux/slices/sellerApi/sellerApi";
 
 export default function SellerSidebar() {
   const { data: session } = useSession();
@@ -36,20 +42,36 @@ export default function SellerSidebar() {
 
   /* ---------------- DATA ---------------- */
   const { data } = useSellerDashboardQuery(vendorId, { skip: !vendorId });
-  const { data: orders } = useGetVendorOrdersQuery(vendorId, { skip: !vendorId });
- console.log("SellerSidebar orders:", orders);
+  const { data: orders } = useGetVendorOrdersQuery(vendorId, {
+    skip: !vendorId,
+  });
+  const { data: reportData } = useGetReportsQuery(
+    {
+      vendorEmail: session?.user?.email,
+      status: "pending_vendor_review",
+    },
+    { skip: !session?.user?.email },
+  );
+  const { data: notificationData } = useGetVendorNotificationsQuery(
+    { vendorId, limit: 10 },
+    { skip: !vendorId },
+  );
+  console.log("SellerSidebar orders:", orders);
   const totalProducts = data?.statusCounts?.total || 0;
- const totalOrders = orders?.orders?.length || 0;
- // orders.orders.length;
+  const totalOrders = orders?.orders?.length || 0;
+  const unreadNotifications = notificationData?.unreadCount || 0;
+  const pendingReturnRequests = reportData?.reports?.length || 0;
+  // orders.orders.length;
   const pendingOrders = orders?.orders?.filter(
-    (o) => o.status?.toLowerCase() === "pending" || !o.status
+    (o) =>
+      ["pending", "pending_admin_approval", "pending_vendor_approval"].includes(
+        o.status?.toLowerCase() || "pending",
+      ) || !o.status,
   ).length;
 
   /* ---------------- MENU ---------------- */
   const menuItems = [
-    { href: "/sellerDashboard", 
-      label: "Overview", 
-      icon: LayoutDashboard },
+    { href: "/sellerDashboard", label: "Overview", icon: LayoutDashboard },
     {
       href: "/sellerDashboard/vendor/my-product",
       label: "My Products",
@@ -61,6 +83,23 @@ export default function SellerSidebar() {
       label: "Orders",
       icon: ShoppingCart,
       badge: pendingOrders,
+    },
+    {
+      href: "/sellerDashboard/vendor/notifications",
+      label: "Notifications",
+      icon: Bell,
+      badge: unreadNotifications > 0 ? unreadNotifications : undefined,
+    },
+    {
+      href: "/sellerDashboard/vendor/return-exchange",
+      label: "Return & Exchange",
+      icon: RefreshCcw,
+      badge: pendingReturnRequests > 0 ? pendingReturnRequests : undefined,
+    },
+    {
+      href: "/sellerDashboard/vendor/combo-offers",
+      label: "Combo Offers",
+      icon: Boxes,
     },
     {
       href: "/sellerDashboard/vendor/add-product",
@@ -87,6 +126,11 @@ export default function SellerSidebar() {
       label: "Earnings & Wallet",
       icon: Coins,
     },
+    {
+      href: "/sellerDashboard/vendor/invoices",
+      label: "Invoices",
+      icon: FileText,
+    },
   ];
 
   // When on add-product or my-product pages, only those two routes remain enabled
@@ -95,22 +139,25 @@ export default function SellerSidebar() {
     "/sellerDashboard/vendor/add-product",
     "/sellerDashboard/vendor/my-product",
     "/sellerDashboard/vendor/orders",
+    "/sellerDashboard/vendor/notifications",
+    "/sellerDashboard/vendor/return-exchange",
+    "/sellerDashboard/vendor/combo-offers",
     "/sellerDashboard/profile",
     "/sellerDashboard/vendor/calculator",
     "/sellerDashboard/vendor/payouts",
+    "/sellerDashboard/vendor/invoices",
     "/sellerDashboard/vendor/settings",
-
-
   ];
   // Treat being "on" a restricted page when pathname starts with any allowed route
-  const isRestrictedMode = allowedWhenRestricted.some((r) => pathname?.startsWith(r));
- const isActive = (href) => {
-  if (href === "/sellerDashboard") {
-    return pathname === "/sellerDashboard";
-  }
-  return pathname.startsWith(href);
-};
-
+  const isRestrictedMode = allowedWhenRestricted.some((r) =>
+    pathname?.startsWith(r),
+  );
+  const isActive = (href) => {
+    if (href === "/sellerDashboard") {
+      return pathname === "/sellerDashboard";
+    }
+    return pathname.startsWith(href);
+  };
 
   /* ---------------- FETCH USER ---------------- */
   useEffect(() => {
@@ -134,7 +181,12 @@ export default function SellerSidebar() {
   return (
     <>
       {/* Overlay */}
-      {isOpen && <div className="fixed inset-0 bg-black/50 z-30 md:hidden" onClick={() => setIsOpen(false)} />}
+      {isOpen && (
+        <div
+          className="fixed inset-0 bg-black/50 z-30 md:hidden"
+          onClick={() => setIsOpen(false)}
+        />
+      )}
 
       {/* Mobile Toggle */}
       <button
@@ -155,13 +207,13 @@ export default function SellerSidebar() {
           <div className="flex items-center gap-4 py-1">
             {/* Avatar */}
             <div className="relative">
-              <div className="w-12 h-12 rounded-full overflow-hidden bg-gradient-to-br from-white/30 to-white/10 border border-white/30 flex items-center justify-center">
+              <div className="w-12 h-12 rounded-full overflow-hidden bg-linear-to-br from-white/30 to-white/10 border border-white/30 flex items-center justify-center">
                 {user?.image || user?.profile_photo ? (
                   <Image
                     src={user.image || user.profile_photo}
                     alt={user.name || "User"}
-                     width={48}
-                     height={48}
+                    width={48}
+                    height={48}
                     className="w-full h-full object-cover"
                   />
                 ) : (
@@ -176,11 +228,17 @@ export default function SellerSidebar() {
 
             {/* User Info */}
             <div className="flex-1 min-w-0">
-              <h2 className="text-md font-semibold text-white truncate">{user?.name || "Vendor"}</h2>
+              <h2 className="text-md font-semibold text-white truncate">
+                {user?.name || "Vendor"}
+              </h2>
               <div className="flex items-center gap-2 mt-0.5">
-                <span className="text-[11px] text-white/70 capitalize">{user?.role || "seller"}</span>
+                <span className="text-[11px] text-white/70 capitalize">
+                  {user?.role || "seller"}
+                </span>
                 <span className="w-1 h-1 rounded-full bg-white/40" />
-                <span className="text-[11px] text-green-300 font-medium">Online</span>
+                <span className="text-[11px] text-green-300 font-medium">
+                  Online
+                </span>
               </div>
             </div>
           </div>
@@ -188,48 +246,57 @@ export default function SellerSidebar() {
 
         {/* Stats */}
         <div className="flex gap-2 px-2 pt-1">
-  {/* Total Orders */}
-  <div className="relative flex-1 bg-white rounded-xl px-2 py-2 shadow hover:shadow-lg transition-shadow overflow-hidden">
-    {/* Background Circle */}
-    <div className="absolute -top-5 -right-5 w-13 h-13 bg-primary opacity-10 rounded-full" />
-    
-    {/* Icon & Content */}
-    <div className="relative z-10 flex items-center gap-3">
-      <div className="w-8 h-8 flex items-center justify-center rounded-full bg-red-100 text-red-600 shadow-md">
-        <ShoppingCart className="w-4 h-4" />
-      </div>
-      <div>
-        <p className="text-[8px] text-gray-500 font-semibold uppercase">Total Orders</p>
-        <p className="text-xl font-bold text-primary">{totalOrders}</p>
-      </div>
-    </div>
-  </div>
+          {/* Total Orders */}
+          <div className="relative flex-1 bg-white rounded-xl px-2 py-2 shadow hover:shadow-lg transition-shadow overflow-hidden">
+            {/* Background Circle */}
+            <div className="absolute -top-5 -right-5 w-13 h-13 bg-primary opacity-10 rounded-full" />
 
-  {/* Pending Orders */}
-  <div className="relative flex-1 bg-white rounded-xl px-2 py-2 shadow hover:shadow-lg transition-shadow overflow-hidden">
-    {/* Background Circle */}
-    <div className="absolute -top-5 -right-5 w-13 h-13 bg-red-400 opacity-10 rounded-full" />
+            {/* Icon & Content */}
+            <div className="relative z-10 flex items-center gap-3">
+              <div className="w-8 h-8 flex items-center justify-center rounded-full bg-red-100 text-red-600 shadow-md">
+                <ShoppingCart className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-[8px] text-gray-500 font-semibold uppercase">
+                  Total Orders
+                </p>
+                <p className="text-xl font-bold text-primary">{totalOrders}</p>
+              </div>
+            </div>
+          </div>
 
-    {/* Icon & Content */}
-    <div className="relative z-10 flex items-center gap-3">
-      <div className="w-8 h-8 flex items-center justify-center rounded-full bg-red-100 text-red-600 shadow-md">
-        <Package className="w-4 h-4" />
-      </div>
-      <div>
-        <p className="text-[8px] text-gray-500 font-semibold uppercase">Pending</p>
-        <p className="text-xl font-bold text-primary">{pendingOrders}</p>
-      </div>
-    </div>
-  </div>
-</div>
+          {/* Pending Orders */}
+          <div className="relative flex-1 bg-white rounded-xl px-2 py-2 shadow hover:shadow-lg transition-shadow overflow-hidden">
+            {/* Background Circle */}
+            <div className="absolute -top-5 -right-5 w-13 h-13 bg-red-400 opacity-10 rounded-full" />
 
+            {/* Icon & Content */}
+            <div className="relative z-10 flex items-center gap-3">
+              <div className="w-8 h-8 flex items-center justify-center rounded-full bg-red-100 text-red-600 shadow-md">
+                <Package className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-[8px] text-gray-500 font-semibold uppercase">
+                  Pending
+                </p>
+                <p className="text-xl font-bold text-primary">
+                  {pendingOrders}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
 
         {/* Menu */}
         <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
-          <p className="text-xs uppercase font-semibold text-gray-400 px-3 ">Menu</p>
+          <p className="text-xs uppercase font-semibold text-gray-400 px-3 ">
+            Menu
+          </p>
           {menuItems.map((item) => {
             const Icon = item.icon;
-            const isDisabled = isRestrictedMode && !allowedWhenRestricted.some((r) => item.href.startsWith(r));
+            const isDisabled =
+              isRestrictedMode &&
+              !allowedWhenRestricted.some((r) => item.href.startsWith(r));
             const active = isActive(item.href) && !isDisabled;
 
             if (isDisabled) {
@@ -253,21 +320,34 @@ export default function SellerSidebar() {
                   </AnimatePresence>
 
                   <div className="relative z-10 flex items-center gap-3">
-                    <div className={`p-2 rounded-lg transition-colors duration-300 ${
-                      active ? "bg-white/20 text-white" : "bg-gray-100"
-                    }`}>
-                      <Icon size={18} className={active ? "text-white" : "text-gray-600"} />
+                    <div
+                      className={`p-2 rounded-lg transition-colors duration-300 ${
+                        active ? "bg-white/20 text-white" : "bg-gray-100"
+                      }`}
+                    >
+                      <Icon
+                        size={18}
+                        className={active ? "text-white" : "text-gray-600"}
+                      />
                     </div>
-                    <span className={`font-semibold ${active ? "text-white" : "text-gray-700"}`}>{item.label}</span>
+                    <span
+                      className={`font-semibold ${active ? "text-white" : "text-gray-700"}`}
+                    >
+                      {item.label}
+                    </span>
                   </div>
 
                   <div className="relative z-10 flex items-center gap-2">
                     {item.badge !== undefined && (
-                      <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${active ? "bg-white/30 text-white" : "bg-red-100 text-primary"}`}>
+                      <span
+                        className={`text-xs font-bold px-2 py-0.5 rounded-full ${active ? "bg-white/30 text-white" : "bg-red-100 text-primary"}`}
+                      >
                         {item.badge}
                       </span>
                     )}
-                    {active && <ChevronRight className="text-white" size={18} />}
+                    {active && (
+                      <ChevronRight className="text-white" size={18} />
+                    )}
                   </div>
                 </div>
               );
@@ -293,22 +373,34 @@ export default function SellerSidebar() {
                 </AnimatePresence>
 
                 <div className="relative z-10 flex items-center gap-3">
-                  <div className={`p-2 rounded-lg transition-colors duration-300 ${
-                    
-                    active 
-                    ? "bg-white/20 text-white" 
-                    : "bg-gray-100 group-hover:bg-primary/10 "}`}>
-                    <Icon size={18}
-                    className={
-                active ? "text-white" : "text-gray-600 group-hover:text-primary"
-              } />
+                  <div
+                    className={`p-2 rounded-lg transition-colors duration-300 ${
+                      active
+                        ? "bg-white/20 text-white"
+                        : "bg-gray-100 group-hover:bg-primary/10 "
+                    }`}
+                  >
+                    <Icon
+                      size={18}
+                      className={
+                        active
+                          ? "text-white"
+                          : "text-gray-600 group-hover:text-primary"
+                      }
+                    />
                   </div>
-                  <span className={`font-semibold ${active ? "text-white" : "text-gray-700 group-hover:text-primary"}`}>{item.label}</span>
+                  <span
+                    className={`font-semibold ${active ? "text-white" : "text-gray-700 group-hover:text-primary"}`}
+                  >
+                    {item.label}
+                  </span>
                 </div>
 
                 <div className="relative z-10 flex items-center gap-2">
                   {item.badge !== undefined && (
-                    <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${active ? "bg-white/30 text-white" : "bg-red-100 text-primary"}`}>
+                    <span
+                      className={`text-xs font-bold px-2 py-0.5 rounded-full ${active ? "bg-white/30 text-white" : "bg-red-100 text-primary"}`}
+                    >
                       {item.badge}
                     </span>
                   )}
@@ -321,7 +413,10 @@ export default function SellerSidebar() {
 
         {/* Footer */}
         <div className="p-4 border-t bg-gray-50">
-          <Link href="/support" className="flex items-center gap-3 bg-white p-3 rounded-xl shadow">
+          <Link
+            href="/support"
+            className="flex items-center gap-3 bg-white p-3 rounded-xl shadow"
+          >
             <div className="w-8 h-8 bg-orange-100 rounded-lg flex items-center justify-center">
               <HelpCircle className="text-primary" />
             </div>

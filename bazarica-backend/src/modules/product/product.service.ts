@@ -1,5 +1,7 @@
 import { Collection, ObjectId } from "mongodb";
 import client from "../../config/db.js";
+import { insertVendorNotification } from "../notification/notification.service.js";
+import * as orderService from "../order/order.service.js";
 import { FlashSaleRequest, Product } from "./product.interface.js";
 
 const db = client.db("Bazarica");
@@ -17,6 +19,10 @@ const DEFAULT_FUZZY_RESULT_COUNT = 24;
 const MAX_SEARCH_RESULT_LIMIT = 60;
 const MIN_FUZZY_QUERY_LENGTH = 4;
 const MIN_FUZZY_TOKEN_LENGTH = 2;
+
+export const FREE_DELIVERY_MIN_BALANCE = 1000;
+export const FREE_DELIVERY_LOW_BALANCE_MESSAGE =
+  "Free delivery was turned off automatically because your withdrawable balance fell below ৳1000.";
 
 const escapeRegex = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -461,6 +467,73 @@ export const updateProductFields = async (
   );
 };
 
+export const submitPendingUpdate = async (
+  id: string,
+  fields: Record<string, any>,
+) => {
+  return productCollection.updateOne(
+    { _id: new ObjectId(id) },
+    {
+      $set: {
+        pendingUpdate: {
+          fields,
+          requestedAt: new Date(),
+          status: "pending",
+          reviewedAt: null,
+          rejectionReason: null,
+        },
+        updatedAt: new Date(),
+      },
+    },
+  );
+};
+
+export const approvePendingUpdate = async (id: string) => {
+  const product = await productCollection.findOne({ _id: new ObjectId(id) });
+  if (
+    !product ||
+    !product.pendingUpdate ||
+    product.pendingUpdate.status !== "pending"
+  ) {
+    return { matchedCount: 0, modifiedCount: 0 };
+  }
+
+  const { fields } = product.pendingUpdate;
+
+  return productCollection.updateOne(
+    { _id: new ObjectId(id) },
+    {
+      $set: {
+        ...fields,
+        "pendingUpdate.status": "approved",
+        "pendingUpdate.reviewedAt": new Date(),
+        updatedAt: new Date(),
+      },
+    },
+  );
+};
+
+export const rejectPendingUpdate = async (id: string, reason?: string) => {
+  return productCollection.updateOne(
+    { _id: new ObjectId(id), "pendingUpdate.status": "pending" },
+    {
+      $set: {
+        "pendingUpdate.status": "rejected",
+        "pendingUpdate.reviewedAt": new Date(),
+        "pendingUpdate.rejectionReason": reason || null,
+        updatedAt: new Date(),
+      },
+    },
+  );
+};
+
+export const clearPendingUpdate = async (id: string) => {
+  return productCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: { pendingUpdate: null, updatedAt: new Date() } },
+  );
+};
+
 export const toggleVisibility = async (id: string, isHidden: boolean) => {
   return productCollection.updateOne(
     { _id: new ObjectId(id) },
@@ -477,4 +550,190 @@ export const clearExpiredFlashSalesDB = async () => {
       { $unset: ["flashSale", "flashSaleApprovedAt", "flashSaleRequestedAt"] },
     ],
   );
+};
+
+export const findProductsByIds = async (ids: string[]) => {
+  const objectIds = ids
+    .filter((id) => ObjectId.isValid(id))
+    .map((id) => new ObjectId(id));
+
+  if (!objectIds.length) {
+    return [] as Product[];
+  }
+
+  return productCollection.find({ _id: { $in: objectIds } }).toArray();
+};
+
+export const getVendorWalletWithFreeDelivery = async (vendorId: string) => {
+  const sixDaysAgo = new Date();
+  sixDaysAgo.setDate(sixDaysAgo.getDate() - 6);
+
+  const withdrawData = await orderService.withdrawRequestCollection
+    .aggregate([
+      { $match: { vendorId } },
+      {
+        $group: {
+          _id: null,
+          totalApproved: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "approved"] }, "$requestAmount", 0],
+            },
+          },
+          totalPending: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "pending"] }, "$requestAmount", 0],
+            },
+          },
+        },
+      },
+    ])
+    .toArray();
+
+  const paidAmount = withdrawData[0]?.totalApproved || 0;
+  const pendingAmount = withdrawData[0]?.totalPending || 0;
+
+  const walletSummary = await orderService.orderCollection
+    .aggregate([
+      { $unwind: "$shipments" },
+      { $unwind: "$shipments.items" },
+      {
+        $match: {
+          "shipments.items.vendorId": vendorId,
+          "shipments.items.payoutStatus": { $exists: true },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalGross: {
+            $sum: {
+              $multiply: [
+                "$shipments.items.price",
+                "$shipments.items.quantity",
+              ],
+            },
+          },
+          withdrawableLimit: {
+            $sum: {
+              $cond: [
+                { $lte: ["$shipments.items.deliveredAt", sixDaysAgo] },
+                {
+                  $multiply: [
+                    {
+                      $multiply: [
+                        "$shipments.items.price",
+                        "$shipments.items.quantity",
+                      ],
+                    },
+                    0.86,
+                  ],
+                },
+                0,
+              ],
+            },
+          },
+          upcoming: {
+            $sum: {
+              $cond: [
+                { $gt: ["$shipments.items.deliveredAt", sixDaysAgo] },
+                {
+                  $multiply: [
+                    {
+                      $multiply: [
+                        "$shipments.items.price",
+                        "$shipments.items.quantity",
+                      ],
+                    },
+                    0.86,
+                  ],
+                },
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ])
+    .toArray();
+
+  const subsidySummary = await orderService.orderCollection
+    .aggregate([
+      { $match: { "delivery.breakdown": { $exists: true } } },
+      { $unwind: "$delivery.breakdown" },
+      { $match: { "delivery.breakdown.vendorId": vendorId } },
+      {
+        $group: {
+          _id: null,
+          totalVendorSubsidy: {
+            $sum: { $ifNull: ["$delivery.breakdown.vendorSubsidy", 0] },
+          },
+        },
+      },
+    ])
+    .toArray();
+
+  const result = walletSummary[0] || {
+    totalGross: 0,
+    withdrawableLimit: 0,
+    upcoming: 0,
+  };
+  const totalFreeDeliverySubsidy = subsidySummary[0]?.totalVendorSubsidy || 0;
+  const currentWithdrawable =
+    result.withdrawableLimit -
+    (paidAmount + pendingAmount + totalFreeDeliverySubsidy);
+
+  return {
+    totalGrossSales: Math.round(result.totalGross),
+    totalPlatformCharge: Math.round(result.totalGross * 0.14),
+    pendingInOrders: Math.round(result.upcoming),
+    alreadyWithdrawn: Math.round(paidAmount),
+    pendingWithdrawRequest: Math.round(pendingAmount),
+    totalFreeDeliverySubsidy: Math.round(totalFreeDeliverySubsidy),
+    withdrawableBalance: Math.max(0, Math.round(currentWithdrawable)),
+    canUseFreeDelivery: currentWithdrawable >= FREE_DELIVERY_MIN_BALANCE,
+  };
+};
+
+export const autoDisableVendorFreeDelivery = async (
+  vendorId: string,
+  reason: string = FREE_DELIVERY_LOW_BALANCE_MESSAGE,
+) => {
+  const sampleProduct = await productCollection.findOne(
+    { vendorId },
+    { projection: { vendorEmail: 1 } },
+  );
+
+  const result = await productCollection.updateMany(
+    {
+      vendorId,
+      "freeDelivery.isActive": true,
+    },
+    {
+      $set: {
+        "freeDelivery.isActive": false,
+        "freeDelivery.lastUpdatedBy": "system",
+        "freeDelivery.lastAutoDisabledAt": new Date(),
+        "freeDelivery.lastAutoDisabledReason": reason,
+        updatedAt: new Date(),
+      },
+    },
+  );
+
+  if (result.modifiedCount > 0) {
+    await insertVendorNotification({
+      vendorId,
+      vendorEmail: sampleProduct?.vendorEmail,
+      type: "free_delivery_auto_disabled",
+      title: "Free delivery turned off",
+      message: reason,
+      seen: false,
+      createdAt: new Date(),
+      metadata: {
+        affectedProductCount: result.modifiedCount,
+        reason,
+      },
+    });
+  }
+
+  return result;
 };

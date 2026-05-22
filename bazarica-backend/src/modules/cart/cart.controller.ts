@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import * as productService from "../product/product.service.js";
 import * as cartService from "./cart.service.js";
 
 export const addToCart = async (req: Request, res: Response): Promise<void> => {
@@ -59,7 +60,9 @@ export const getCheckoutSummary = async (
     res.status(200).json(result);
   } catch (error: any) {
     console.error("checkout summary error:", error.message);
-    res.status(500).json({ error: "Checkout summary failed" });
+    res.status(400).json({
+      error: error.message || "Checkout summary failed",
+    });
   }
 };
 
@@ -135,16 +138,29 @@ export const calculateDeliveryCharge = async (
 
     const vendorEmails = items.map((item: any) => item.vendorEmail);
     const vendors = await cartService.findVendorsByEmails(vendorEmails);
+    const products = await productService.findProductsByIds(
+      items.map((item: any) => item.productId).filter(Boolean),
+    );
 
     const vendorMap: Record<string, any> = {};
     vendors.forEach((vendor: any) => {
       vendorMap[vendor.email] = vendor;
     });
 
+    const productMap: Record<string, any> = {};
+    products.forEach((product: any) => {
+      if (product._id) {
+        productMap[product._id.toString()] = product;
+      }
+    });
+
     const enrichedItems = items.map((item: any) => {
       const vendor = vendorMap[item.vendorEmail];
+      const product = item.productId ? productMap[item.productId] : null;
       return {
         ...item,
+        vendorId: item.vendorId || product?.vendorId,
+        isFreeDeliveryActive: Boolean(product?.freeDelivery?.isActive),
         vendorLocation: vendor
           ? {
               city_id: vendor.city_id,
@@ -166,13 +182,14 @@ export const calculateDeliveryCharge = async (
 
     const breakdown: any[] = [];
 
-    Object.entries(vendorGroups).forEach(([email, vendorItems]) => {
+    for (const [email, vendorItems] of Object.entries(vendorGroups)) {
       let totalWeight = 0;
       const vendorCity = vendorItems[0].vendorLocation?.city_id;
+      const vendorId = vendorItems[0].vendorId;
 
       if (!vendorCity) {
         console.warn("Missing vendor location:", email);
-        return;
+        continue;
       }
 
       const isSameCity = String(location.city_id) === String(vendorCity);
@@ -208,16 +225,44 @@ export const calculateDeliveryCharge = async (
         charge += extraKg * 25;
       }
 
+      let eligibleFreeWeight = vendorItems.reduce((sum: number, item: any) => {
+        const itemWeight =
+          Number(item.weight || 0) * Number(item.quantity || 0);
+        return item.isFreeDeliveryActive ? sum + itemWeight : sum;
+      }, 0);
+
+      if (eligibleFreeWeight > 0 && vendorId) {
+        const wallet =
+          await productService.getVendorWalletWithFreeDelivery(vendorId);
+
+        if (!wallet.canUseFreeDelivery) {
+          await productService.autoDisableVendorFreeDelivery(vendorId);
+          eligibleFreeWeight = 0;
+        }
+      }
+
+      const ratio =
+        totalWeight > 0 ? Math.min(eligibleFreeWeight / totalWeight, 1) : 0;
+      const vendorSubsidy = Math.round(charge * ratio);
+      const customerCharge = Math.max(0, charge - vendorSubsidy);
+
       breakdown.push({
+        vendorId,
         vendorEmail: email,
         itemCount: vendorItems.length,
         totalWeight,
-        deliveryCharge: charge,
+        baseDeliveryCharge: charge,
+        deliveryCharge: customerCharge,
+        vendorSubsidy,
+        hasFreeDelivery: vendorSubsidy > 0,
+        freeDeliveryItemCount: vendorItems.filter(
+          (item: any) => item.isFreeDeliveryActive,
+        ).length,
         deliveryInfo,
       });
 
-      totalDeliveryCharge += charge;
-    });
+      totalDeliveryCharge += customerCharge;
+    }
 
     res
       .status(200)

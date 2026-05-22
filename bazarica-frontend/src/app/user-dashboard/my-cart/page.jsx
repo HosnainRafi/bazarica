@@ -1,21 +1,19 @@
 "use client";
 
+import axios from "axios";
+import { Minus, Plus, Store, Trash2, Truck } from "lucide-react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { RiShoppingBag3Fill } from "react-icons/ri";
+import { useDispatch, useSelector } from "react-redux";
 import Swal from "sweetalert2";
-import { useMemo, useState, useEffect } from "react";
-import axios from "axios";
 import {
   useGetMyCartsQuery,
   useRemoveMyCartMutation,
   useUpdateCartQuantityMutation,
 } from "../../../../redux/slices/cartApi/cartApi";
-import { Trash2, Store, Plus, Minus, MapPin, Truck } from "lucide-react";
-import { FaBangladeshiTakaSign } from "react-icons/fa6";
-import { RiShoppingBag3Fill } from "react-icons/ri";
-import RedXLocationSelector from "../../../Components/RedXLocation/RedXLocationSelector";
-import { useDispatch, useSelector } from "react-redux";
 import { setSelectedCartIds } from "../../../../redux/slices/checkoutSlice";
 
 const MyCart = () => {
@@ -59,6 +57,59 @@ const MyCart = () => {
     }
   }, [persistedSelectedIds]);
 
+  const getItemVendorName = (item) =>
+    item.cartType === "combo"
+      ? item.combo?.vendorName || item.vendorName || "Unknown Vendor"
+      : item.product?.vendorName || "Unknown Vendor";
+
+  const getItemTitle = (item) =>
+    item.cartType === "combo"
+      ? item.combo?.comboName || item.comboName || "Combo Offer"
+      : item.product?.name || "Product";
+
+  const getItemImage = (item) =>
+    item.cartType === "combo"
+      ? item.combo?.imageUrl ||
+        item.imageUrl ||
+        item.combo?.items?.[0]?.imageUrl
+      : item.product?.imageUrl;
+
+  const getItemUnitPrice = (item) => {
+    if (item.cartType === "combo") {
+      return Number(item.combo?.comboPrice || item.comboPrice || 0);
+    }
+
+    const isFlashSale =
+      item.product?.status === "flashSale" && item.product?.flashSalePrice;
+
+    return Number(
+      isFlashSale ? item.product?.flashSalePrice : item.product?.price || 0,
+    );
+  };
+
+  const getItemPickupAreaId = (item) =>
+    item.cartType === "combo"
+      ? item.combo?.items?.[0]?.areaId
+      : item.product?.area_id || item.product?.areaId;
+
+  const getItemWeight = (item) => {
+    if (item.cartType === "combo") {
+      const comboWeight = (item.combo?.items || []).reduce(
+        (sum, comboItem) => sum + Number(comboItem.weight || 0),
+        0,
+      );
+
+      return comboWeight * Number(item.quantity || 1);
+    }
+
+    return Number(item.product?.weight || 500) * Number(item.quantity || 1);
+  };
+
+  const getComboSummary = (item) =>
+    item.cartType === "combo"
+      ? (item.combo?.items || []).map((comboItem) => comboItem.name).join(", ")
+      : "";
+
   const groupedByVendor = useMemo(() => {
     // Sort carts by createdAt descending (newest first)
     const sortedCarts = [...carts].sort(
@@ -68,7 +119,7 @@ const MyCart = () => {
     );
 
     return sortedCarts.reduce((acc, item) => {
-      const vendor = item.product.vendorName || "Unknown Vendor";
+      const vendor = getItemVendorName(item);
       if (!acc[vendor]) acc[vendor] = [];
       acc[vendor].push(item);
       return acc;
@@ -96,7 +147,7 @@ const MyCart = () => {
       const vendorGroups = {};
 
       selectedItems.forEach((item) => {
-        const vendor = item.product.vendorName || "Unknown Vendor";
+        const vendor = getItemVendorName(item);
         if (!vendorGroups[vendor]) {
           vendorGroups[vendor] = {
             totalWeight: 0,
@@ -104,21 +155,14 @@ const MyCart = () => {
             pickupAreaId: null,
           };
         }
-        // Weight is in grams, default to 500g per item
-        const weight = (item.product.weight || 500) * (item.quantity || 1);
+        const weight = getItemWeight(item);
         vendorGroups[vendor].totalWeight += weight;
 
-        const isFlashSale =
-          item.product.status === "flashSale" && item.product.flashSalePrice;
-
-        const price = isFlashSale
-          ? item.product.flashSalePrice
-          : item.product.price;
+        const price = getItemUnitPrice(item);
 
         vendorGroups[vendor].totalPrice += price * (item.quantity || 1);
 
-        vendorGroups[vendor].pickupAreaId =
-          item.product.area_id || item.product.areaId;
+        vendorGroups[vendor].pickupAreaId = getItemPickupAreaId(item);
       });
 
       // Create API requests for all vendors
@@ -218,16 +262,10 @@ const MyCart = () => {
 
   const subtotal = carts
     .filter((item) => selectedIds.includes(item._id))
-    .reduce((sum, item) => {
-      const isFlashSale =
-        item.product.status === "flashSale" && item.product.flashSalePrice;
-
-      const price = isFlashSale
-        ? item.product.flashSalePrice
-        : item.product.price;
-
-      return sum + price * (item.quantity || 1);
-    }, 0);
+    .reduce(
+      (sum, item) => sum + getItemUnitPrice(item) * (item.quantity || 1),
+      0,
+    );
 
   // Calculate total delivery from all vendors
   const totalDelivery = Object.values(deliveryCharges).reduce(
@@ -312,13 +350,13 @@ const MyCart = () => {
       <div className="lg:col-span-8 space-y-2">
         <div className="flex items-center justify-between  mx-3">
           <div className="mb-3 mt-3 md:mt-2">
-        <h1 className="text-xl md:text-3xl font-bold text-gray-800">
+            <h1 className="text-xl md:text-3xl font-bold text-gray-800">
               Shopping Cart
-           </h1>
-       <p className=" text-xs md:text-sm text-gray-500 mt-1">
-             {carts.length} {carts.length === 1 ? "item" : "items"} in your bag
-       </p>
-         </div>
+            </h1>
+            <p className=" text-xs md:text-sm text-gray-500 mt-1">
+              {carts.length} {carts.length === 1 ? "item" : "items"} in your bag
+            </p>
+          </div>
 
           <button
             onClick={handleRefreshCart}
@@ -362,272 +400,276 @@ const MyCart = () => {
             {/* Table Header */}
             <div className="hidden md:grid grid-cols-12 px-5 py-2 text-sm text-gray-500 border-b">
               <div className="col-span-6">Product</div>
-              
+
               <div className="col-span-6 text-right">Price</div>
             </div>
 
             {/* Products */}
             <div className="divide-y">
-  {items.map((item) => (
-    <div
-      key={item._id}
-      className="flex items-center justify-between gap-4 px-4 py-4"
-    >
-      {/* LEFT: Image + Info */}
-      <div className="flex items-center gap-4">
-        <input
-          type="checkbox"
-          checked={selectedIds.includes(item._id)}
-          onChange={() => toggleItem(item._id)}
-          className="accent-primary"
-        />
+              {items.map((item) => (
+                <div
+                  key={item._id}
+                  className="flex items-center justify-between gap-4 px-4 py-4"
+                >
+                  {/* LEFT: Image + Info */}
+                  <div className="flex items-center gap-4">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(item._id)}
+                      onChange={() => toggleItem(item._id)}
+                      className="accent-primary"
+                    />
 
-        <img
-          src={item.product.imageUrl}
-          alt={item.product.name}
-          className="w-16 h-16 object-cover rounded-xl border"
-        />
+                    <img
+                      src={getItemImage(item)}
+                      alt={getItemTitle(item)}
+                      className="w-16 h-16 object-cover rounded-xl border"
+                    />
 
-        <div>
-          <Link
-  href={`/products/${item.productId}`}
-  className="font-semibold text-gray-800 hover:text-primary 
-             text-sm md:text-base 
-             max-w-[160px] md:max-w-[250px] 
-             truncate block"
->
-  {item.product.name}
-</Link>
+                    <div>
+                      {item.cartType === "combo" ? (
+                        <span className="font-semibold text-gray-800 text-sm md:text-base max-w-40 md:max-w-[250px] truncate block">
+                          {getItemTitle(item)}
+                        </span>
+                      ) : (
+                        <Link
+                          href={`/products/${item.productId}`}
+                          className="font-semibold text-gray-800 hover:text-primary text-sm md:text-base max-w-40 md:max-w-[250px] truncate block"
+                        >
+                          {getItemTitle(item)}
+                        </Link>
+                      )}
 
-          <p className="text-xs text-gray-500 mt-1">
-            {item.selectedSize && <>Size: {item.selectedSize}</>}
-            {item.selectedSize && item.selectedColor && " | "}
-            {item.selectedColor && <>Color: {item.selectedColor}</>}
-          </p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        {item.cartType === "combo" ? (
+                          <>Includes: {getComboSummary(item)}</>
+                        ) : (
+                          <>
+                            {item.selectedSize && (
+                              <>Size: {item.selectedSize}</>
+                            )}
+                            {item.selectedSize && item.selectedColor && " | "}
+                            {item.selectedColor && (
+                              <>Color: {item.selectedColor}</>
+                            )}
+                          </>
+                        )}
+                      </p>
 
-          {/* Quantity */}
-          <div className="mt-4">
-  <div className="flex items-center gap-2 bg-gray-100 rounded-full px-2 py-1 w-fit shadow-sm">
-    
-    {/* Minus */}
-    <button
-      disabled={updatingIds.includes(item._id)}
-      onClick={() => decreaseQty(item)}
-      className="w-5 h-5 flex items-center justify-center rounded-full 
+                      {/* Quantity */}
+                      <div className="mt-4">
+                        <div className="flex items-center gap-2 bg-gray-100 rounded-full px-2 py-1 w-fit shadow-sm">
+                          {/* Minus */}
+                          <button
+                            disabled={updatingIds.includes(item._id)}
+                            onClick={() => decreaseQty(item)}
+                            className="w-5 h-5 flex items-center justify-center rounded-full 
                  bg-white border border-gray-300 shadow-sm 
                  hover:bg-gray-50 active:scale-95 transition"
-    >
-      <Minus className="h-3 w-3 text-gray-700" />
-    </button>
+                          >
+                            <Minus className="h-3 w-3 text-gray-700" />
+                          </button>
 
-    {/* Quantity */}
-    <span className="px-2 text-sm font-semibold min-w-[20px] text-center">
-      {item.quantity}
-    </span>
+                          {/* Quantity */}
+                          <span className="px-2 text-sm font-semibold min-w-5 text-center">
+                            {item.quantity}
+                          </span>
 
-    {/* Plus */}
-    <button
-      disabled={updatingIds.includes(item._id)}
-      onClick={() => increaseQty(item)}
-      className="w-5 h-5 flex items-center justify-center rounded-full 
+                          {/* Plus */}
+                          <button
+                            disabled={updatingIds.includes(item._id)}
+                            onClick={() => increaseQty(item)}
+                            className="w-5 h-5 flex items-center justify-center rounded-full 
                  bg-white text-black shadow-sm 
                  hover:opacity-90 active:scale-95 transition"
-    >
-      <Plus className="h-3 w-3" />
-    </button>
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
 
-  </div>
-</div>
-        </div>
-      </div>
+                  {/* RIGHT: Price + Remove */}
+                  <div className="flex flex-col items-end gap-2">
+                    <>
+                      <p className="font-semibold text-primary md:text-[18px] flex gap-0.5 items-center">
+                        <span className="font-extrabold">৳</span>
+                        {getItemUnitPrice(item)}
+                      </p>
+                      {item.cartType === "combo" &&
+                      item.combo?.totalOriginalPrice ? (
+                        <p className="text-xs text-slate-400 line-through">
+                          ৳
+                          {Number(
+                            item.combo.totalOriginalPrice,
+                          ).toLocaleString()}
+                        </p>
+                      ) : null}
 
-      {/* RIGHT: Price + Remove */}
-      <div className="flex flex-col items-end gap-2">
-        {(() => {
-          const isFlashSale =
-            item.product.status === "flashSale" &&
-            item.product.flashSalePrice;
+                      <button
+                        onClick={() => handleRemove(item._id)}
+                        className="text-sm text-gray-500 hover:text-red-500 flex items-center gap-0.5"
+                      >
+                        <Trash2 size={15} />{" "}
+                        <span className="hidden md:block text-[12px]">
+                          {" "}
+                          Remove
+                        </span>
+                      </button>
+                    </>
+                  </div>
+                </div>
+              ))}
 
-          return (
-            <>
-              <p className="font-semibold text-primary md:text-[18px] flex gap-0.5 items-center">
-                <span className="font-extrabold">৳</span>{isFlashSale
-                  ? item.product.flashSalePrice
-                  : item.product.price}
-              </p>
+              {/* Delivery অংশ unchanged */}
+              <div className="px-5 py-3.5 bg-linear-to-r from-slate-50 to-blue-50/30 border-t flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="bg-white p-1.5 rounded-full shadow-sm">
+                    <Truck size={14} className="text-primary" />
+                  </div>
+                  <div>
+                    <p className="md:text-[12px] text-[10px] font-semibold text-slate-700">
+                      Standard Delivery
+                    </p>
+                    <p className="md:text-[9px] text-[8px] text-slate-500">
+                      Estimated arrival:{" "}
+                      <span className="font-medium text-primary/70">
+                        3-5 business days
+                      </span>
+                    </p>
+                  </div>
+                </div>
 
-              <button
-                onClick={() => handleRemove(item._id)}
-                className="text-sm text-gray-500 hover:text-red-500 flex items-center gap-0.5"
-              >
-                <Trash2 size={15} /> <span className="hidden md:block text-[12px]"> Remove</span>
-              </button>
-            </>
-          );
-        })()}
-      </div>
-    </div>
-  ))}
-
-  {/* Delivery অংশ unchanged */}
-  <div className="px-5 py-3.5 bg-gradient-to-r from-slate-50 to-blue-50/30 border-t flex flex-wrap items-center justify-between gap-3">
-    <div className="flex items-center gap-3">
-      <div className="bg-white p-1.5 rounded-full shadow-sm">
-        <Truck size={14} className="text-primary" />
-      </div>
-      <div>
-        <p className="md:text-[12px] text-[10px] font-semibold text-slate-700">
-          Standard Delivery
-        </p>
-        <p className="md:text-[9px] text-[8px] text-slate-500">
-          Estimated arrival:{" "}
-          <span className="font-medium text-primary/70">
-            3-5 business days
-          </span>
-        </p>
-      </div>
-    </div>
-
-    <div className="flex items-center gap-1.5 bg-white/60 md:px-2 md:py-1 rounded-md border border-white shadow-sm">
-      <span className="relative flex h-2 w-2">
-        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-        <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
-      </span>
-      <span className="text-[9px]  font-medium text-slate-600 uppercase tracking-wider hidden md:block">
-        Reliable Shipping
-      </span>
-    </div>
-  </div>
-</div>
+                <div className="flex items-center gap-1.5 bg-white/60 md:px-2 md:py-1 rounded-md border border-white shadow-sm">
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
+                  </span>
+                  <span className="text-[9px]  font-medium text-slate-600 uppercase tracking-wider hidden md:block">
+                    Reliable Shipping
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
         ))}
       </div>
 
       {/* RIGHT: SUMMARY */}
 
-
       {/* For desktop  */}
-     <div className="  hidden lg:block lg:col-span-4 mt-6 mb-19 md:mb-0 md:mt-21">
-  <div className="bg-gradient-to-r from-[#fadede] to-[#f5e8e8] rounded-2xl border p-5 sticky -top-2 shadow-sm">
-    
-    <h2 className="font-semibold text-lg mb-4 text-gray-900">
-      Order Summary
-    </h2>
+      <div className="  hidden lg:block lg:col-span-4 mt-6 mb-19 md:mb-0 md:mt-21">
+        <div className="bg-linear-to-r from-[#fadede] to-[#f5e8e8] rounded-2xl border p-5 sticky -top-2 shadow-sm">
+          <h2 className="font-semibold text-lg mb-4 text-gray-900">
+            Order Summary
+          </h2>
 
-    {/* Product List */}
-    <div className="space-y-4 mb-4 max-h-[180px] overflow-y-auto pr-1">
-      {carts
-        .filter((item) => selectedIds.includes(item._id))
-        .map((item) => {
-          const isFlashSale =
-            item.product.status === "flashSale" &&
-            item.product.flashSalePrice;
+          {/* Product List */}
+          <div className="space-y-4 mb-4 max-h-[180px] overflow-y-auto pr-1">
+            {carts
+              .filter((item) => selectedIds.includes(item._id))
+              .map((item) => {
+                const price = getItemUnitPrice(item);
 
-          const price = isFlashSale
-            ? item.product.flashSalePrice
-            : item.product.price;
+                return (
+                  <div
+                    key={item._id}
+                    className="flex justify-between items-center text-sm"
+                  >
+                    <div className="flex flex-col max-w-[70%]">
+                      <span className="truncate text-gray-800">
+                        {getItemTitle(item)}
+                      </span>
+                      <span className="text-xs text-gray-500">
+                        Qty: {item.quantity}
+                      </span>
+                    </div>
 
-          return (
-            <div
-              key={item._id}
-              className="flex justify-between items-center text-sm"
-            >
-              <div className="flex flex-col max-w-[70%]">
-                <span className="truncate text-gray-800">
-                  {item.product.name}
-                </span>
-                <span className="text-xs text-gray-500">
-                  Qty: {item.quantity}
-                </span>
-              </div>
+                    <span className="font-medium flex items-center gap-0.5 text-gray-800">
+                      <span className="font-extrabold">৳</span>
+                      {(price * item.quantity).toLocaleString()}
+                    </span>
+                  </div>
+                );
+              })}
+          </div>
 
-              <span className="font-medium flex items-center gap-0.5 text-gray-800">
-                <span className="font-extrabold">৳</span>{(price * item.quantity).toLocaleString()}
+          {/* Divider */}
+          <div className="border-t border-dashed my-3"></div>
+
+          {/* Breakdown */}
+          <div className="space-y-2 text-sm text-gray-700">
+            <div className="flex justify-between">
+              <span>Subtotal</span>
+              <span className="flex gap-0.5 items-center">
+                <span className="font-extrabold">৳</span>
+                {subtotal.toLocaleString()}
               </span>
             </div>
-          );
-        })}
-    </div>
+          </div>
 
-    {/* Divider */}
-    <div className="border-t border-dashed my-3"></div>
+          {/* Total Box */}
+          <div className="mt-4 bg-white rounded-xl px-4 py-3 flex justify-between items-center font-bold text-lg shadow-sm">
+            <span>Total</span>
+            <span className="text-primary flex gap-0.5 items-center">
+              <span className="font-extrabold">৳</span>
+              {total.toLocaleString()}
+            </span>
+          </div>
 
-    {/* Breakdown */}
-    <div className="space-y-2 text-sm text-gray-700">
-      <div className="flex justify-between">
-        <span>Subtotal</span>
-        <span className="flex gap-0.5 items-center"><span className="font-extrabold">৳</span>{subtotal.toLocaleString()}</span>
+          {/* Button */}
+          <button
+            type="button"
+            disabled={isCheckoutLoading}
+            onClick={handleCheckout}
+            className="w-full mt-5 bg-linear-to-r from-red-600 to-red-500 text-white py-3 rounded-full font-semibold flex items-center justify-center gap-2 shadow-md hover:opacity-90 transition disabled:opacity-50"
+          >
+            {isCheckoutLoading ? (
+              <>
+                <span className="h-5 w-5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                Processing...
+              </>
+            ) : (
+              <>
+                <RiShoppingBag3Fill size={20} />
+                Proceed to Checkout
+              </>
+            )}
+          </button>
+
+          {/* Footer note */}
+          <p className="text-[11px] text-gray-500 text-center mt-3">
+            🔒 Encrypted and Secure Transaction
+          </p>
+        </div>
       </div>
 
-     
-     
-    </div>
+      {/* MOBILE FIXED SUMMARY */}
+      <div className="lg:hidden fixed bottom-17 left-0 w-full bg-white border-t shadow-md px-4 py-3 flex items-center justify-between z-50">
+        {/* Subtotal */}
+        <div>
+          <p className="text-xs text-gray-500">Subtotal</p>
+          <p className="font-bold text-gray-900 flex items-center gap-0.5">
+            <span className="font-extrabold">৳</span>
+            {subtotal.toLocaleString()}
+          </p>
+        </div>
 
-    {/* Total Box */}
-    <div className="mt-4 bg-white rounded-xl px-4 py-3 flex justify-between items-center font-bold text-lg shadow-sm">
-      <span>Total</span>
-      <span className="text-primary flex gap-0.5 items-center">
-        <span className="font-extrabold">৳</span>{total.toLocaleString()}
-      </span>
-    </div>
-
-    {/* Button */}
-    <button
-      type="button"
-      disabled={isCheckoutLoading}
-      onClick={handleCheckout}
-      className="w-full mt-5 bg-gradient-to-r from-red-600 to-red-500 text-white py-3 rounded-full font-semibold flex items-center justify-center gap-2 shadow-md hover:opacity-90 transition disabled:opacity-50"
-    >
-      {isCheckoutLoading ? (
-        <>
-          <span className="h-5 w-5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-          Processing...
-        </>
-      ) : (
-        <>
-          <RiShoppingBag3Fill size={20} />
-          Proceed to Checkout
-        </>
-      )}
-    </button>
-
-    {/* Footer note */}
-    <p className="text-[11px] text-gray-500 text-center mt-3">
-      🔒 Encrypted and Secure Transaction
-    </p>
-  </div>
-</div>
-
-
-
-
-
-{/* MOBILE FIXED SUMMARY */}
-<div className="lg:hidden fixed bottom-17 left-0 w-full bg-white border-t shadow-md px-4 py-3 flex items-center justify-between z-50">
-  
-  {/* Subtotal */}
-  <div>
-    <p className="text-xs text-gray-500">Subtotal</p>
-    <p className="font-bold text-gray-900 flex items-center gap-0.5">
-      <span className="font-extrabold">৳</span>
-      {subtotal.toLocaleString()}
-    </p>
-  </div>
-
-  {/* Button */}
-  <button
-    onClick={handleCheckout}
-    disabled={isCheckoutLoading}
-    className="bg-red-600 text-white px-5 py-2 rounded-full font-semibold shadow-md flex items-center gap-2 disabled:opacity-50"
-  >
-    {isCheckoutLoading ? (
-      <span className="h-4 w-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-    ) : (
-      <RiShoppingBag3Fill size={18} />
-    )}
-    Checkout
-  </button>
-</div>
+        {/* Button */}
+        <button
+          onClick={handleCheckout}
+          disabled={isCheckoutLoading}
+          className="bg-red-600 text-white px-5 py-2 rounded-full font-semibold shadow-md flex items-center gap-2 disabled:opacity-50"
+        >
+          {isCheckoutLoading ? (
+            <span className="h-4 w-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
+          ) : (
+            <RiShoppingBag3Fill size={18} />
+          )}
+          Checkout
+        </button>
+      </div>
     </div>
   );
 };

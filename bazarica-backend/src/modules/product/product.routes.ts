@@ -21,6 +21,12 @@ router.patch(
   verifyToken,
   productController.toggleProductVisibility,
 );
+router.patch(
+  "/:id/free-delivery/request",
+  verifyToken,
+  authorizeRole("seller"),
+  productController.requestFreeDeliveryStatus,
+);
 router.patch("/:id/flash-sale-request", productController.requestFlashSale);
 router.patch(
   "/:id/cancel-flash-sale",

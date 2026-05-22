@@ -551,16 +551,208 @@ export const updatedProduct = async (
       }
     }
 
-    const result = await productService.updateProductFields(id, updateData);
+    if (Object.keys(updateData).length === 0) {
+      res.status(400).json({ message: "No valid fields to update" });
+      return;
+    }
+
+    // Store as pending update for admin review instead of applying directly
+    const result = await productService.submitPendingUpdate(id, updateData);
 
     if (result.matchedCount === 0) {
       res.status(404).json({ message: "Product not found or unauthorized" });
       return;
     }
 
-    res.status(200).json({ message: "Product updated successfully" });
+    res.status(200).json({
+      message: "Update submitted for admin review",
+      pending: true,
+    });
   } catch (error) {
     console.error("Error updating product:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+};
+
+export const requestFreeDeliveryStatus = async (
+  req: AuthenticatedRequest,
+  res: Response,
+): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const requestedStatus = req.body?.requestedStatus as
+      | "active"
+      | "inactive"
+      | undefined;
+
+    if (!ObjectId.isValid(id)) {
+      res.status(400).json({ message: "Invalid product id" });
+      return;
+    }
+
+    if (requestedStatus !== "active" && requestedStatus !== "inactive") {
+      res
+        .status(400)
+        .json({ message: "requestedStatus must be active or inactive" });
+      return;
+    }
+
+    const product = await productService.findProductById(id);
+
+    if (!product) {
+      res.status(404).json({ message: "Product not found" });
+      return;
+    }
+
+    if (req.user?.role !== "seller" || product.vendorEmail !== req.user.email) {
+      res.status(403).json({ message: "You can only manage your own product" });
+      return;
+    }
+
+    await productService.updateProductFields(id, {
+      freeDelivery: {
+        requestedStatus,
+        requestStatus: "pending",
+        isActive: product.freeDelivery?.isActive ?? false,
+        requestedAt: new Date(),
+        reviewedAt: product.freeDelivery?.reviewedAt ?? null,
+        lastUpdatedBy: "vendor",
+        lastAutoDisabledAt: product.freeDelivery?.lastAutoDisabledAt ?? null,
+        lastAutoDisabledReason:
+          requestedStatus === "active"
+            ? null
+            : (product.freeDelivery?.lastAutoDisabledReason ?? null),
+      },
+    });
+
+    res.status(200).json({
+      message:
+        requestedStatus === "active"
+          ? "Free delivery activation request submitted"
+          : "Free delivery deactivation request submitted",
+    });
+  } catch (error) {
+    console.error("Free delivery request error:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+};
+
+export const adminUpdateFreeDeliveryStatus = async (
+  req: AuthenticatedRequest,
+  res: Response,
+): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const action = req.body?.action as
+      | "approve"
+      | "reject"
+      | "activate"
+      | "deactivate"
+      | undefined;
+
+    if (!ObjectId.isValid(id)) {
+      res.status(400).json({ message: "Invalid product id" });
+      return;
+    }
+
+    if (!action) {
+      res.status(400).json({ message: "Action is required" });
+      return;
+    }
+
+    const product = await productService.findProductById(id);
+
+    if (!product) {
+      res.status(404).json({ message: "Product not found" });
+      return;
+    }
+
+    const currentFreeDelivery = product.freeDelivery ?? {
+      requestStatus: "none",
+      requestedStatus: null,
+      isActive: false,
+    };
+
+    const wantsActivation =
+      action === "activate" ||
+      (action === "approve" &&
+        currentFreeDelivery.requestedStatus === "active");
+
+    if (wantsActivation) {
+      const wallet = await productService.getVendorWalletWithFreeDelivery(
+        product.vendorId,
+      );
+
+      if (!wallet.canUseFreeDelivery) {
+        res.status(400).json({
+          message: `Vendor balance must stay at or above ৳${productService.FREE_DELIVERY_MIN_BALANCE} to activate free delivery`,
+        });
+        return;
+      }
+    }
+
+    let nextFreeDelivery = {
+      requestedStatus: currentFreeDelivery.requestedStatus ?? null,
+      requestStatus: currentFreeDelivery.requestStatus ?? "none",
+      isActive: currentFreeDelivery.isActive ?? false,
+      requestedAt: currentFreeDelivery.requestedAt ?? null,
+      reviewedAt: new Date(),
+      lastUpdatedBy: "admin" as const,
+      lastAutoDisabledAt: currentFreeDelivery.lastAutoDisabledAt ?? null,
+      lastAutoDisabledReason:
+        currentFreeDelivery.lastAutoDisabledReason ?? null,
+    };
+
+    if (action === "approve") {
+      const shouldActivate = currentFreeDelivery.requestedStatus === "active";
+      nextFreeDelivery = {
+        ...nextFreeDelivery,
+        requestStatus: "approved",
+        isActive: shouldActivate,
+        lastAutoDisabledReason: shouldActivate
+          ? null
+          : (currentFreeDelivery.lastAutoDisabledReason ?? null),
+      };
+    }
+
+    if (action === "reject") {
+      nextFreeDelivery = {
+        ...nextFreeDelivery,
+        requestStatus: "rejected",
+      };
+    }
+
+    if (action === "activate") {
+      nextFreeDelivery = {
+        ...nextFreeDelivery,
+        requestedStatus: "active",
+        requestStatus: "approved",
+        isActive: true,
+        lastAutoDisabledReason: null,
+      };
+    }
+
+    if (action === "deactivate") {
+      nextFreeDelivery = {
+        ...nextFreeDelivery,
+        requestedStatus: "inactive",
+        requestStatus: "approved",
+        isActive: false,
+      };
+    }
+
+    await productService.updateProductFields(id, {
+      freeDelivery: nextFreeDelivery,
+    });
+
+    res.status(200).json({
+      message: `Free delivery ${action}d successfully`.replace(
+        "rejectd",
+        "rejected",
+      ),
+    });
+  } catch (error) {
+    console.error("Admin free delivery update error:", error);
     res.status(500).json({ message: "Internal server error" });
   }
 };

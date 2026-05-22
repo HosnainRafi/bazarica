@@ -6,14 +6,35 @@ export const baseApi = createApi({
   reducerPath: "baseApi",
   baseQuery: fetchBaseQuery({
     baseUrl: process.env.NEXT_PUBLIC_BACKEND_URL,
-    credentials: "include", 
+    credentials: "include",
     prepareHeaders: async (headers) => {
-      const session = await getSession();            // { accessToken: "..." }
+      const session = await getSession(); // { accessToken: "..." }
       const token = session?.accessToken;
       if (token) headers.set("authorization", `Bearer ${token}`);
       return headers;
     },
   }),
-  tagTypes: ["Favorite", "Product","Products","PaymentMethod","SellerRequest","Cart","SellerProduct","Reports","Transactions",'Wallet',"WithdrawRequests","AdminWallet","Questions","Address", "FlashsaleProducts", "FlashsaleArchive", "Vendors"],
+  tagTypes: [
+    "Favorite",
+    "Product",
+    "Products",
+    "PaymentMethod",
+    "SellerRequest",
+    "Cart",
+    "SellerProduct",
+    "Reports",
+    "Transactions",
+    "Wallet",
+    "WithdrawRequests",
+    "AdminWallet",
+    "Questions",
+    "Address",
+    "FlashsaleProducts",
+    "FlashsaleArchive",
+    "Vendors",
+    "Notifications",
+    "Combos",
+    "Invoices",
+  ],
   endpoints: () => ({}),
 });

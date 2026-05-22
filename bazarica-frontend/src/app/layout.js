@@ -1,17 +1,16 @@
-import { Geist, Geist_Mono } from "next/font/google";
-import "./globals.css";
 import Nav from "@/Components/Common/Nav";
+import ProductCompareBar from "@/Components/Common/ProductCompareBar";
+import { ProductCompareProvider } from "@/Components/Common/ProductCompareContext";
 import SessionWrapper from "@/Components/Common/SessionWrapper";
 import { getServerSession } from "next-auth";
+import { Geist, Geist_Mono } from "next/font/google";
+import "./globals.css";
 
 import { ReduxProvider } from "../../redux/Providers/Provider";
-;
-
 import { authOptions } from "@/lib/auth";
-import ScrollToTop from "../Components/Common/ScrollToTop";
 import { Toaster } from "react-hot-toast";
 import LayoutClient from "../Components/Common/LayoutClient";
-
+import ScrollToTop from "../Components/Common/ScrollToTop";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -21,7 +20,6 @@ const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
 });
-
 
 export const metadata = {
   title: "Bazarica | Online Shopping Platform in Bangladesh",
@@ -45,34 +43,32 @@ export default async function RootLayout({ children }) {
         suppressHydrationWarning={true}
       >
         <ReduxProvider>
+          <ProductCompareProvider>
+            {/*  TOASTER — GLOBAL */}
+            <Toaster
+              position="top-right"
+              theme="light"
+              containerStyle={{
+                top: 100, //  ekhane value barale aro niche nambe
+                right: 10,
+              }}
+              toastOptions={{
+                className: "border border-red-500",
+                style: {
+                  background: "#ffffff",
+                  color: "#EF4444",
+                },
+              }}
+            />
 
-          {/*  TOASTER — GLOBAL */}
-          <Toaster
-  position="top-right"
-  theme="light"
-  containerStyle={{
-    top: 100, //  ekhane value barale aro niche nambe
-    right: 10,
-  }}
-  toastOptions={{
-    className: "border border-red-500",
-    style: {
-      background: "#ffffff",
-      color: "#EF4444",
-    },
-  }}
-/>
-
-          <Nav session={session} />
-          <SessionWrapper session={session}>
-            <LayoutClient className="">
-             {children} 
-            </LayoutClient>
-            
-          </SessionWrapper>
-           {/* 🌟 Scroll to Top Button (works on all pages) */}
-           <ScrollToTop/>
-          
+            <Nav session={session} />
+            <SessionWrapper session={session}>
+              <LayoutClient className="">{children}</LayoutClient>
+              <ProductCompareBar />
+            </SessionWrapper>
+            {/* 🌟 Scroll to Top Button (works on all pages) */}
+            <ScrollToTop />
+          </ProductCompareProvider>
         </ReduxProvider>
       </body>
     </html>

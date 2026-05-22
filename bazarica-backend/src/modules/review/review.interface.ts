@@ -1,11 +1,17 @@
 import { ObjectId } from "mongodb";
 
+export type ReviewTargetType = "product" | "store";
+
 export interface Review {
   _id?: ObjectId;
-  productId: string;
+  entityType: ReviewTargetType;
+  entityId: string;
+  productId?: string;
+  storeId?: string;
   userName: string;
-  userEmail: string;
+  userEmail?: string;
+  userImage?: string;
   rating: number;
-  comment: string;
+  review: string;
   createdAt: Date;
 }
