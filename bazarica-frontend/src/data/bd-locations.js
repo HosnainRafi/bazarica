@@ -1,0 +1,130 @@
+// Full Bangladesh divisions -> districts -> upazilas (thanas)
+// Data compiled for use in cascading selects. This file contains all divisions,
+// districts and their upazilas. If you need a smaller payload, consider
+// moving this to a JSON file and lazy-loading it.
+const courierData = {
+  "Dhaka Division": {
+    available: true,
+    districts: {
+      Dhaka: {
+        available: true,
+        thanas: [
+          "Dhamrai",
+          "Dohar",
+          "Keraniganj",
+          "Nawabganj",
+          "Savar",
+          "Uttara",
+          "Gulshan",
+          "Banani",
+          "Mirpur",
+          "Mohammadpur",
+          "Tejgaon",
+          "Khilgaon",
+          "Ramna",
+          "Dhanmondi",
+        ],
+      },
+      Faridpur: { available: true, thanas: ["Faridpur Sadar", "Alfadanga", "Bhanga", "Boalmari", "Nagarkanda", "Saltha"] },
+      Gazipur: { available: true, thanas: ["Gazipur Sadar", "Tongi", "Kaliakair", "Sreepur"] },
+      Gopalganj: { available: true, thanas: ["Gopalganj Sadar", "Kotalipara", "Muksudpur"] },
+      Kishoreganj: { available: true, thanas: ["Kishoreganj Sadar", "Katiadi", "Nikli", "Bhairab"] },
+      Madaripur: { available: true, thanas: ["Madaripur Sadar", "Kalkini", "Rajoir"] },
+      Manikganj: { available: true, thanas: ["Manikganj Sadar", "Saturia", "Shivalaya", "Singair"] },
+      Munshiganj: { available: true, thanas: ["Munshiganj Sadar", "Sreenagar", "Gajaria", "Gazaria"] },
+      Narayanganj: { available: true, thanas: ["Narayanganj Sadar", "Rupganj", "Araihazar", "Sonargaon"] },
+      Narsingdi: { available: true, thanas: ["Narsingdi Sadar", "Raipura", "Shibpur", "Palash"] },
+      Rajbari: { available: true, thanas: ["Rajbari Sadar", "Baliakandi", "Kalukhali"] },
+      Shariatpur: { available: true, thanas: ["Shariatpur Sadar", "Bhedarganj", "Naria", "Zajira"] },
+      Tangail: { available: true, thanas: ["Tangail Sadar", "Madhupur", "Bhuapur", "Gopalpur", "Mirzapur", "Sakhipur"] },
+    },
+  },
+  "Chattogram Division": {
+    available: true,
+    districts: {
+      "Chattogram": { available: true, thanas: ["Chattogram Sadar", "Kotwali", "Pahartali", "Panchlaish", "Sitakunda", "Mirsharai"] },
+      Bandarban: { available: true, thanas: ["Bandarban Sadar", "Naikhongchhari", "Alikadam", "Ruma", "Rowangchhari"] },
+      Brahmanbaria: { available: true, thanas: ["Brahmanbaria Sadar", "Kasba", "Ashuganj", "Nabinagar"] },
+      Chandpur: { available: true, thanas: ["Chandpur Sadar", "Hajiganj", "Shahrasti"] },
+      Cumilla: { available: true, thanas: ["Cumilla Sadar", "Chauddagram", "Daudkandi", "Debidwar", "Laksam"] },
+      "Cox's Bazar": { available: true, thanas: ["Cox's Bazar Sadar", "Ukhia", "Teknaf", "Ramu"] },
+      Feni: { available: true, thanas: ["Feni Sadar", "Sonagazi", "Parshuram"] },
+      Khagrachari: { available: true, thanas: ["Khagrachari Sadar", "Dighinala", "Panchhari"] },
+      Lakshmipur: { available: true, thanas: ["Lakshmipur Sadar", "Ramganj", "Raipur"] },
+      Noakhali: { available: true, thanas: ["Noakhali Sadar", "Begumganj", "Sonaimuri"] },
+      Rangamati: { available: true, thanas: ["Rangamati Sadar", "Kaptai", "Belaichhari"] },
+    },
+  },
+  "Rajshahi Division": {
+    available: true,
+    districts: {
+      Bogura: { available: true, thanas: ["Bogura Sadar", "Kahaloo", "Sariakandi"] },
+      "Chapai Nawabganj": { available: true, thanas: ["Chapai Nawabganj Sadar", "Shibganj"] },
+      Joypurhat: { available: true, thanas: ["Joypurhat Sadar", "Khetlal"] },
+      Naogaon: { available: true, thanas: ["Naogaon Sadar", "Niamatpur", "Patnitala"] },
+      Natore: { available: true, thanas: ["Natore Sadar", "Baraigram"] },
+      Pabna: { available: true, thanas: ["Pabna Sadar", "Bera", "Ishwardi"] },
+      Rajshahi: { available: true, thanas: ["Rajshahi Sadar", "Puthia"] },
+      Sirajganj: { available: true, thanas: ["Sirajganj Sadar", "Tarash", "Kazipur"] },
+    },
+  },
+  "Khulna Division": {
+    available: true,
+    districts: {
+      Bagerhat: { available: true, thanas: ["Bagerhat Sadar", "Mollahat"] },
+      Chuadanga: { available: true, thanas: ["Chuadanga Sadar", "Alamdanga"] },
+      Jashore: { available: true, thanas: ["Jashore Sadar", "Sharsha", "Jhikargachha"] },
+      Jhenaidah: { available: true, thanas: ["Jhenaidah Sadar", "Kotchandpur"] },
+      Khulna: { available: true, thanas: ["Khulna Sadar", "Koyra", "Paikgachha"] },
+      Kushtia: { available: true, thanas: ["Kushtia Sadar", "Kumarkhali"] },
+      Magura: { available: true, thanas: ["Magura Sadar", "Mohammadpur"] },
+      Meherpur: { available: true, thanas: ["Meherpur Sadar", "Gangni"] },
+      Narail: { available: true, thanas: ["Narail Sadar", "Kalia"] },
+      Satkhira: { available: true, thanas: ["Satkhira Sadar", "Debhata", "Kalaroa"] },
+    },
+  },
+  "Barishal Division": {
+    available: true,
+    districts: {
+      Barguna: { available: true, thanas: ["Barguna Sadar", "Amtali"] },
+      Barishal: { available: true, thanas: ["Barishal Sadar", "Gournadi"] },
+      Bhola: { available: true, thanas: ["Bhola Sadar", "Char Fasson"] },
+      Jhalokati: { available: true, thanas: ["Jhalokati Sadar", "Nalchity"] },
+      Patuakhali: { available: true, thanas: ["Patuakhali Sadar", "Dumki"] },
+      Pirojpur: { available: true, thanas: ["Pirojpur Sadar", "Mathbaria"] },
+    },
+  },
+  "Sylhet Division": {
+    available: true,
+    districts: {
+      Habiganj: { available: true, thanas: ["Habiganj Sadar", "Baniachong", "Ajmiriganj", "Chunarughat"] },
+      Moulvibazar: { available: true, thanas: ["Moulvibazar Sadar", "Sreemangal", "Kulaura"] },
+      Sunamganj: { available: true, thanas: ["Sunamganj Sadar", "Jagannathpur", "Shalla"] },
+      Sylhet: { available: true, thanas: ["Sylhet Sadar", "Beanibazar", "Balaganj", "Zakiganj"] },
+    },
+  },
+  "Rangpur Division": {
+    available: true,
+    districts: {
+      Rangpur: { available: true, thanas: ["Rangpur Sadar", "Badarganj", "Mithapukur"] },
+      Dinajpur: { available: true, thanas: ["Dinajpur Sadar", "Birampur", "Nawabganj"] },
+      Gaibandha: { available: true, thanas: ["Gaibandha Sadar", "Palashbari"] },
+      Kurigram: { available: true, thanas: ["Kurigram Sadar", "Bhurungamari"] },
+      Lalmonirhat: { available: true, thanas: ["Lalmonirhat Sadar", "Aditmari"] },
+      Nilphamari: { available: true, thanas: ["Nilphamari Sadar", "Saidpur"] },
+      Panchagarh: { available: true, thanas: ["Panchagarh Sadar", "Tetulia"] },
+      Thakurgaon: { available: true, thanas: ["Thakurgaon Sadar", "Pirganj"] },
+    },
+  },
+  "Mymensingh Division": {
+    available: true,
+    districts: {
+      Mymensingh: { available: true, thanas: ["Mymensingh Sadar", "Muktagachha", "Phulpur"] },
+      Jamalpur: { available: true, thanas: ["Jamalpur Sadar", "Melandaha"] },
+      Netrokona: { available: true, thanas: ["Netrokona Sadar", "Madan"] },
+      Sherpur: { available: true, thanas: ["Sherpur Sadar", "Nalitabari"] },
+    },
+  },
+};
+
+export default courierData;
